@@ -1,6 +1,7 @@
 export type IntegrationProviderId =
   | 'meta_official'
   | 'authorized_insights'
+  | 'apify_public_instagram'
   | 'licensed_third_party'
   | 'permitted_public_dataset'
   | 'gemini_ai'

@@ -82,6 +82,45 @@ export function getProviderCatalog(): ProviderCatalogEntry[] {
       approvalRequiredBeforeActivation: true,
     },
     {
+      id: 'apify_public_instagram',
+      name: 'Apify Public Instagram Actors (Primary Candidate)',
+      category: 'social_data',
+      description:
+        'Server-side Apify REST API v2 adapter targeting approved Apify-maintained public Instagram Actors with per-run USD caps, result limits, and strict compliance gating.',
+      flagEnvVar: 'PROVIDER_APIFY_ENABLED',
+      requiredEnvVars: ['APIFY_API_TOKEN'],
+      optionalEnvVars: [
+        'APIFY_DAILY_BUDGET_USD',
+        'APIFY_MONTHLY_BUDGET_USD',
+        'APIFY_MAX_COST_PER_RUN_USD',
+        'APIFY_MAX_RESULTS_PER_RUN',
+        'APIFY_WEBHOOK_SECRET',
+      ],
+      capabilities: {
+        publicProfiles: true,
+        recentPublicPosts: true,
+        authorizedOwnStories: false,
+        historicalSnapshots: false,
+        aiSummaries: false,
+        emailDelivery: false,
+        supportsPrivateAccounts: false,
+        requiresInstagramCredentials: false,
+        commercialLicenseRequired: true,
+      },
+      defaultPolicy: buildDefaultPolicy({
+        timeoutMs: 30_000,
+        maxRetries: 2,
+        maxRequestsPerMinute: 20,
+        cacheTtlSeconds: 1800,
+        estimatedCostPerCallUsd: 0.003,
+      }),
+      commercialModel:
+        'Apify Subscription + Pay-Per-Result ($1.00–$2.70 / 1,000 results; capped via maxTotalChargeUsd & daily/monthly USD limits)',
+      complianceNotes:
+        'DISABLED BY DEFAULT. Public visibility or Apify Store availability does NOT grant Meta/Instagram commercial rights; legal counsel sign-off required prior to live activation. Private accounts strictly blocked.',
+      approvalRequiredBeforeActivation: true,
+    },
+    {
       id: 'licensed_third_party',
       name: 'Licensed Commercial Social Intelligence Partner',
       category: 'social_data',

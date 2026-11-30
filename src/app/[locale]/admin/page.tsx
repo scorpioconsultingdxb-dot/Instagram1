@@ -6,7 +6,7 @@ import { DEFAULT_LOCALE, isSupportedLocale, type Locale } from '@/i18n/config';
 import { buildPageMetadata } from '@/lib/seo/metadata';
 import { getCurrentSessionUser, isAdminRole, loadAdminUsers } from '@/lib/auth/session';
 import { loadConfiguredPlans } from '@/lib/entitlements/service';
-import { defaultProviderRegistry } from '@/lib/providers';
+import { defaultProviderRegistry, getApifyAdminSnapshot } from '@/lib/providers';
 import {
   getApiUsageMetrics,
   getLocalStorageUsageSummary,
@@ -144,6 +144,7 @@ export default async function AdminPage({
       databaseHealth={databaseHealth}
       backupSummary={getBackupDirectorySummary()}
       integrationCenter={defaultApiGateway.getIntegrationCenterSnapshot()}
+      apifyManagement={getApifyAdminSnapshot()}
       distributedTelemetry={distributedTelemetry}
       communicationOverview={communicationOverview}
       customerUsageSummary={customerUsageSummary}

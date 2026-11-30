@@ -1,3 +1,4 @@
+import { ApifyPublicInstagramProvider } from './apify';
 import { AuthorizedInsightsProvider } from './authorized-insights';
 import { DemoFixtureProvider } from './demo-fixture';
 import { LicensedThirdPartyProvider } from './licensed-third-party';
@@ -25,6 +26,7 @@ export class ProviderRegistry {
     this.providers = providers ?? [
       new MetaOfficialProvider(),
       new AuthorizedInsightsProvider(),
+      new ApifyPublicInstagramProvider(),
       new LicensedThirdPartyProvider(),
       new PermittedPublicDatasetProvider(),
       new DemoFixtureProvider(),

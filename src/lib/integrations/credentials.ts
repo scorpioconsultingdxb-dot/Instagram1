@@ -67,6 +67,7 @@ export function redactSecretsAndPii(raw: string): string {
   return raw
     .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
     .replace(/([?&](?:key|api_key|apikey|access_token|token|secret|password)=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/apify_api_[A-Za-z0-9_-]{8,}/gi, '[REDACTED_APIFY_TOKEN]')
     .replace(/((?:sk|pk|re|AIza|EAAG|EAA)[A-Za-z0-9_-]{12,})/g, '[REDACTED_KEY]')
     .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, 'postgresql://[REDACTED]')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')

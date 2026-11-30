@@ -12,6 +12,7 @@ export type ConfidenceLevel = 'high' | 'medium' | 'low' | 'demo_only';
 export type ProviderKind =
   | 'meta_official'
   | 'authorized_insights'
+  | 'apify_public_instagram'
   | 'licensed_third_party'
   | 'permitted_public_dataset'
   | 'demo_fixture';

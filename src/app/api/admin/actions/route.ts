@@ -147,6 +147,7 @@ const adminActionSchema = z.discriminatedUnion('type', [
       'global',
       'meta_official',
       'authorized_insights',
+      'apify_public_instagram',
       'licensed_third_party',
       'permitted_public_dataset',
       'gemini_ai',
@@ -161,6 +162,7 @@ const adminActionSchema = z.discriminatedUnion('type', [
     providerId: z.enum([
       'meta_official',
       'authorized_insights',
+      'apify_public_instagram',
       'licensed_third_party',
       'permitted_public_dataset',
       'gemini_ai',

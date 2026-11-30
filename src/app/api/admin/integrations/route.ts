@@ -13,6 +13,7 @@ import {
 import { getDbBackgroundJobSummary } from '@/lib/db/repositories/jobs.repo';
 import { loadAdminCommunicationOverview } from '@/lib/db/repositories/email.repo';
 import { defaultJobQueue } from '@/lib/jobs/queue';
+import { getApifyAdminSnapshot } from '@/lib/providers/apify';
 
 /**
  * Super Admin Integration Center 2.0 telemetry endpoint (Stages 41–49).
@@ -70,6 +71,7 @@ export async function GET() {
       customerUsageSummary,
       jobQueueSummary,
       communicationOverview,
+      apifyManagement: getApifyAdminSnapshot(),
     },
     {
       headers: {

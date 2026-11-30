@@ -4,7 +4,7 @@ import { ArrowLeft, ShieldAlert } from 'lucide-react';
 import { DEFAULT_LOCALE, isSupportedLocale, type Locale } from '@/i18n/config';
 import { getCurrentSessionUser, isAdminRole, loadAdminUsers } from '@/lib/auth/session';
 import { loadConfiguredPlans } from '@/lib/entitlements/service';
-import { defaultProviderRegistry } from '@/lib/providers';
+import { defaultProviderRegistry, getApifyAdminSnapshot } from '@/lib/providers';
 import { PROVIDER_EVALUATION_MATRIX } from '@/lib/providers/resilience';
 import { getAiCostSummary } from '@/lib/ai/gemini';
 import { defaultJobQueue } from '@/lib/jobs/queue';
@@ -221,6 +221,7 @@ export default async function AdminSectionPage({
       initialUsers={initialUsers}
       initialPlans={initialPlans}
       providerHealth={providerHealth}
+      apifyManagement={getApifyAdminSnapshot()}
       apiUsage={getApiUsageMetrics()}
       searchAnalytics={getSearchAnalyticsMetrics()}
       conversionAnalytics={conversionAnalytics}

@@ -41,6 +41,16 @@ export const COMMERCIAL_RIGHTS_BY_PROVIDER: Record<IntegrationProviderId, Provid
     requiresSignedVendorContract: false,
     geographicRestrictions: 'First-party account owner only; deletion required on OAuth revoke',
   },
+  apify_public_instagram: {
+    saasRedistributionAllowed: false, // Requires legal review of Meta/Instagram ToS & commercial display rights before activation
+    customerDisplayAllowed: false, // Blocked until written compliance sign-off & PROVIDER_APIFY_ENABLED=true
+    cachingAllowed: true,
+    maxRetentionHours: 24,
+    exportAllowed: false, // Blocked until commercial redistribution & privacy review complete
+    aiProcessingAllowed: false,
+    requiresSignedVendorContract: true,
+    geographicRestrictions: 'Subject to Instagram/Meta Terms, Apify Terms, GDPR/CCPA, and copyright restrictions on media redistribution',
+  },
   licensed_third_party: {
     saasRedistributionAllowed: true, // Strictly contingent on signed vendor agreement
     customerDisplayAllowed: true,
@@ -115,10 +125,11 @@ export interface ProviderRoutingCandidate {
 const ROUTING_PRIORITY: Record<IntegrationProviderId, number> = {
   authorized_insights: 1,
   meta_official: 2,
-  licensed_third_party: 3,
-  permitted_public_dataset: 4,
-  gemini_ai: 5,
-  resend_email: 6,
+  apify_public_instagram: 3,
+  licensed_third_party: 4,
+  permitted_public_dataset: 5,
+  gemini_ai: 6,
+  resend_email: 7,
   demo_fixture: 99,
 };
 

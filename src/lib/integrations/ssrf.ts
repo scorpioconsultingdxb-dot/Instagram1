@@ -5,6 +5,7 @@ export const MAX_EXTERNAL_RESPONSE_BYTES = 1024 * 1024; // 1 MB hard ceiling per
 const STATIC_PROVIDER_HOST_ALLOWLIST: Record<IntegrationProviderId, string[]> = {
   meta_official: ['graph.facebook.com', 'graph.instagram.com'],
   authorized_insights: ['graph.facebook.com', 'graph.instagram.com'],
+  apify_public_instagram: ['api.apify.com'],
   gemini_ai: ['generativelanguage.googleapis.com'],
   resend_email: ['api.resend.com'],
   licensed_third_party: [], // Derived dynamically from configured HTTPS LICENSED_PROVIDER_API_URL

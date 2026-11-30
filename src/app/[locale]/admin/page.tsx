@@ -6,7 +6,7 @@ import { DEFAULT_LOCALE, isSupportedLocale, type Locale } from '@/i18n/config';
 import { buildPageMetadata } from '@/lib/seo/metadata';
 import { getCurrentSessionUser, isAdminRole, loadAdminUsers } from '@/lib/auth/session';
 import { loadConfiguredPlans } from '@/lib/entitlements/service';
-import { defaultProviderRegistry, getApifyAdminSnapshot } from '@/lib/providers';
+import { defaultProviderRegistry, loadApifyAdminSnapshot } from '@/lib/providers';
 import {
   getApiUsageMetrics,
   getLocalStorageUsageSummary,
@@ -128,11 +128,15 @@ export default async function AdminPage({
     ).catch(() => null),
     loadAdminCustomerUsageSummary().catch(() => null),
     loadEmergencyHaltMetadata().catch(() => []),
-    loadProviderApprovalMap().catch(() => ({})),
+    loadProviderApprovalMap().catch(() => ({} as Record<string, Record<string, boolean>>)),
     isDatabaseConfigured()
       ? getDbBackgroundJobSummary().catch(() => defaultJobQueue.getSummary())
       : Promise.resolve(defaultJobQueue.getSummary()),
   ]);
+
+  const apifyManagement = await loadApifyAdminSnapshot({
+    providerApprovals: providerApprovals['apify_public_instagram'],
+  });
 
   return (
     <AdminConsole
@@ -144,7 +148,7 @@ export default async function AdminPage({
       databaseHealth={databaseHealth}
       backupSummary={getBackupDirectorySummary()}
       integrationCenter={defaultApiGateway.getIntegrationCenterSnapshot()}
-      apifyManagement={getApifyAdminSnapshot()}
+      apifyManagement={apifyManagement}
       distributedTelemetry={distributedTelemetry}
       communicationOverview={communicationOverview}
       customerUsageSummary={customerUsageSummary}

@@ -24,7 +24,7 @@ import {
   getInternalMetricsSnapshot,
   getRecentObservabilityEvents,
 } from '@/lib/observability/metrics';
-import { getApifyAdminSnapshot } from '@/lib/providers/apify';
+import { loadApifyAdminSnapshot } from '@/lib/providers/apify';
 
 export async function GET() {
   try {
@@ -85,7 +85,7 @@ export async function GET() {
         metrics: getInternalMetricsSnapshot(),
         recentEvents: getRecentObservabilityEvents(25),
       },
-      apifyManagement: getApifyAdminSnapshot(),
+      apifyManagement: await loadApifyAdminSnapshot(),
     });
   } catch {
     return NextResponse.json(

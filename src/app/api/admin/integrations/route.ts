@@ -13,7 +13,7 @@ import {
 import { getDbBackgroundJobSummary } from '@/lib/db/repositories/jobs.repo';
 import { loadAdminCommunicationOverview } from '@/lib/db/repositories/email.repo';
 import { defaultJobQueue } from '@/lib/jobs/queue';
-import { getApifyAdminSnapshot } from '@/lib/providers/apify';
+import { loadApifyAdminSnapshot } from '@/lib/providers/apify';
 
 /**
  * Super Admin Integration Center 2.0 telemetry endpoint (Stages 41–49).
@@ -40,7 +40,7 @@ export async function GET() {
     Promise.resolve(defaultApiGateway.getIntegrationCenterSnapshot()),
     loadPersistentIntegrationTelemetry().catch(() => null),
     loadEmergencyHaltMetadata().catch(() => []),
-    loadProviderApprovalMap().catch(() => ({})),
+    loadProviderApprovalMap().catch(() => ({} as Record<string, Record<string, boolean>>)),
     loadAdminCustomerUsageSummary().catch(() => null),
     isDatabaseConfigured()
       ? getDbBackgroundJobSummary().catch(() => defaultJobQueue.getSummary())
@@ -50,6 +50,10 @@ export async function GET() {
       env.EMAIL_FROM_ADDRESS
     ).catch(() => null),
   ]);
+
+  const apifyManagement = await loadApifyAdminSnapshot({
+    providerApprovals: providerApprovals['apify_public_instagram'],
+  });
 
   const dailySpent = persistentTelemetry?.dailySpentUsd ?? snapshot.costControl.dailySpentUsd;
   const dailyCap = persistentTelemetry?.dailyCapUsd ?? snapshot.costControl.dailyCapUsd;
@@ -71,7 +75,7 @@ export async function GET() {
       customerUsageSummary,
       jobQueueSummary,
       communicationOverview,
-      apifyManagement: getApifyAdminSnapshot(),
+      apifyManagement,
     },
     {
       headers: {

@@ -30,12 +30,18 @@ import {
 import { persistReviewAffiliateApplication } from '@/lib/referrals/service';
 import {
   defaultApiGateway,
+  loadProviderApprovalMap,
   recordEmergencyHaltMetadata,
   setPersistentEmergencyKillSwitch,
   updateProviderApprovalCheck,
   type IntegrationProviderId,
 } from '@/lib/integrations';
-import { getApifyAdminSnapshot, verifyApifyReadOnlyConnection } from '@/lib/providers/apify';
+import {
+  ApifyPublicInstagramProvider,
+  evaluateApifyPilotGate,
+  loadApifyAdminSnapshot,
+  verifyApifyReadOnlyConnection,
+} from '@/lib/providers/apify';
 import type { FeatureKey } from '@/lib/entitlements/types';
 
 const featureKeySchema = z.enum([
@@ -174,6 +180,13 @@ const adminActionSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('verify_apify_connection'),
+  }),
+  z.object({
+    type: z.literal('apify_pilot_run'),
+    handles: z.array(z.string().trim().min(1).max(60)).min(1).max(5),
+    maxResults: z.number().int().min(1).max(10).default(1),
+    maxCostPerRunUsd: z.number().min(0.01).max(0.1).default(0.1),
+    costConfirmed: z.boolean(),
   }),
 ]);
 
@@ -701,7 +714,10 @@ async function handleAdminActionPost(request: NextRequest) {
         { status: 403 }
       );
     }
-    const connection = await verifyApifyReadOnlyConnection();
+    const [connection, approvalsMap] = await Promise.all([
+      verifyApifyReadOnlyConnection(),
+      loadProviderApprovalMap().catch(() => ({} as Record<string, Record<string, boolean>>)),
+    ]);
     const audit = await persistAuditLog({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -712,16 +728,86 @@ async function handleAdminActionPost(request: NextRequest) {
         status: connection.status,
         tokenValid: connection.tokenValid,
         planId: connection.planId,
+        remainingAllowanceUsd: connection.remainingAllowanceUsd,
+        verificationLatencyMs: connection.verificationLatencyMs,
+        readOnlyVerificationCount: connection.readOnlyVerificationCount,
+        storageBackend: connection.storageBackend,
         approvedActorAccessible: connection.approvedActorAccessible,
         actorRunsStarted: 0,
       },
     });
+    const apifyManagement = await loadApifyAdminSnapshot({
+      providerApprovals: approvalsMap['apify_public_instagram'],
+    });
     return NextResponse.json({
       ok: connection.ok,
       connection,
-      apifyManagement: getApifyAdminSnapshot(),
+      apifyManagement,
       audit,
     });
+  }
+
+  if (action.type === 'apify_pilot_run') {
+    if (actor.role !== 'super_admin') {
+      return NextResponse.json(
+        { ok: false, error: 'Controlled Apify pilot execution is restricted strictly to Super Admin.' },
+        { status: 403 }
+      );
+    }
+    const approvalsMap = await loadProviderApprovalMap().catch(
+      () => ({} as Record<string, Record<string, boolean>>)
+    );
+    const gate = evaluateApifyPilotGate({
+      providerApprovals: approvalsMap['apify_public_instagram'],
+      actorRole: actor.role,
+      testHandles: action.handles,
+      costConfirmed: action.costConfirmed,
+      proposedMaxResults: action.maxResults,
+      proposedMaxCostUsd: action.maxCostPerRunUsd,
+    });
+    if (!gate.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'PILOT_GATE_BLOCKED',
+          error: `Controlled pilot execution blocked: ${gate.missingGates.join(' ')}`,
+          missingGates: gate.missingGates,
+        },
+        { status: 403 }
+      );
+    }
+
+    const provider = new ApifyPublicInstagramProvider();
+    const results = [];
+    for (const handle of action.handles.slice(0, 5)) {
+      const res = await provider.getPublicProfile(handle);
+      results.push({
+        handle,
+        availability: res.meta.availability,
+        dataClass: res.meta.dataClass,
+        notice: res.meta.notice,
+        followersCount: res.data?.followersCount ?? null,
+        postsCount: res.data?.postsCount ?? null,
+        historicalPoints: res.data?.historicalTrend.length ?? 0,
+      });
+    }
+    const audit = await persistAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: 'admin.apify_pilot.executed',
+      targetType: 'integration_provider',
+      targetId: 'apify/instagram-profile-scraper',
+      diff: {
+        actorId: 'apify/instagram-profile-scraper',
+        handleCount: results.length,
+        maxResults: action.maxResults,
+        maxCostPerRunUsd: action.maxCostPerRunUsd,
+      },
+    });
+    const apifyManagement = await loadApifyAdminSnapshot({
+      providerApprovals: approvalsMap['apify_public_instagram'],
+    });
+    return NextResponse.json({ ok: true, results, apifyManagement, audit });
   }
 
   // update_cms

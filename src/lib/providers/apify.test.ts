@@ -7,6 +7,9 @@ import {
   APIFY_PROVIDER_ID,
   ApifyPublicInstagramProvider,
   apifyProfileDatasetSchema,
+  computeEffectiveActorLimits,
+  computeEffectiveApifyLimits,
+  evaluateApifyPilotGate,
   executeApprovedApifyActorRun,
   getApifyAdminSnapshot,
   getMaskedApifyTokenStatus,
@@ -378,6 +381,7 @@ describe('Apify Primary Data Provider Adapter — Mocked Contract & Integration 
 
     const verification = await verifyApifyReadOnlyConnection({
       fetchImpl: mockFetch as unknown as typeof fetch,
+      bypassPersistence: true,
     });
 
     expect(verification.ok).toBe(true);
@@ -391,6 +395,9 @@ describe('Apify Primary Data Provider Adapter — Mocked Contract & Integration 
     expect(verification.dataRetentionDays).toBe(7);
     expect(verification.approvedActorAccessible).toBe(true);
     expect(verification.actorRunsStarted).toBe(0);
+    expect(verification.lastSuccessfulVerificationAt).toBeTruthy();
+    expect(verification.readOnlyVerificationCount).toBe(1);
+    expect(typeof verification.verificationLatencyMs).toBe('number');
     // Guarantee zero POST /runs requests were made
     expect(requestedUrls.every((u) => u.startsWith('GET '))).toBe(true);
     expect(requestedUrls.some((u) => u.includes('/runs'))).toBe(false);
@@ -398,10 +405,145 @@ describe('Apify Primary Data Provider Adapter — Mocked Contract & Integration 
     const snap = getApifyAdminSnapshot();
     expect(snap.readinessLabel).toBe('CONFIGURED — DISABLED');
     expect(snap.connectionVerification.status).toBe('verified');
+    expect(snap.metrics.actorRuns).toBe(0);
+    expect(snap.metrics.readOnlyVerificationRequests).toBe(1);
     expect(snap.limits.dailyBudgetUsd).toBe(1);
     expect(snap.limits.monthlyBudgetUsd).toBe(4);
     expect(snap.limits.maxCostPerRunUsd).toBe(0.1);
     expect(snap.limits.maxResultsPerRun).toBe(10);
+    // Strict lowest-applicable-limit precedence across all 5 registered Actors
+    for (const actor of snap.approvedActors) {
+      expect(actor.effectiveMaxResults).toBeLessThanOrEqual(10);
+      expect(actor.effectiveMaxCostPerRunUsd).toBeLessThanOrEqual(0.1);
+      expect(actor.technicallyRegistered).toBe(true);
+      expect(actor.legallyAuthorized).toBe(false);
+    }
+  });
+
+  it('enforces strict lowest-applicable-limit precedence across Global, Provider, Actor, Membership & Platform allowance', () => {
+    process.env.API_DAILY_COST_CAP_USD = '0.50';
+    process.env.API_MONTHLY_COST_CAP_USD = '3.00';
+    process.env.APIFY_DAILY_BUDGET_USD = '1';
+    process.env.APIFY_MONTHLY_BUDGET_USD = '4';
+    process.env.APIFY_MAX_COST_PER_RUN_USD = '0.10';
+    process.env.APIFY_MAX_RESULTS_PER_RUN = '10';
+
+    const { configuredLimits, effectiveLimits } = computeEffectiveApifyLimits({
+      connectionVerification: {
+        ok: true,
+        status: 'verified',
+        checkedAt: new Date().toISOString(),
+        lastVerifiedAt: new Date().toISOString(),
+        lastSuccessfulVerificationAt: new Date().toISOString(),
+        lastFailedVerificationAt: null,
+        verificationLatencyMs: 120,
+        readOnlyVerificationCount: 1,
+        storageBackend: 'postgresql',
+        tokenValid: true,
+        planId: 'FREE',
+        monthlyUsageUsd: 4.95,
+        maxMonthlyUsageUsd: 5.0,
+        remainingAllowanceUsd: 0.05,
+        maxConcurrentRuns: 5,
+        dataRetentionDays: 7,
+        approvedActorId: 'apify/instagram-profile-scraper',
+        approvedActorAccessible: true,
+        actorRunsStarted: 0,
+        note: 'Verified',
+      },
+      membershipMaxResults: 4,
+    });
+
+    // Configured vs Effective strictly separated
+    expect(configuredLimits.providerDailyBudgetUsd).toBe(1);
+    expect(configuredLimits.globalDailyCapUsd).toBe(0.5);
+    expect(effectiveLimits.dailyBudgetUsd).toBe(0.05); // Platform remaining allowance ($0.05) wins!
+    expect(effectiveLimits.monthlyBudgetUsd).toBe(0.05);
+    expect(effectiveLimits.maxCostPerRunUsd).toBe(0.05);
+    expect(effectiveLimits.maxResultsPerRun).toBe(4); // Membership quota (4) wins over 10!
+
+    const actorEff = computeEffectiveActorLimits(
+      APIFY_APPROVED_ACTORS['apify/instagram-hashtag-scraper'],
+      effectiveLimits
+    );
+    expect(actorEff.effectiveMaxResults).toBe(4);
+    expect(actorEff.effectiveMaxCostPerRunUsd).toBe(0.05);
+  });
+
+  it('prevents concurrent requests from racing past daily budget exhaustion via atomic in-flight reservation', async () => {
+    process.env.PROVIDER_APIFY_ENABLED = 'true';
+    process.env.APIFY_API_TOKEN = TEST_FAKE_TOKEN;
+    process.env.APIFY_DAILY_BUDGET_USD = '0.003'; // Enough for 1 profile lookup (~$0.0026), NOT 2!
+    process.env.APIFY_MONTHLY_BUDGET_USD = '4';
+    process.env.APIFY_MAX_COST_PER_RUN_USD = '0.10';
+    process.env.APIFY_MAX_RESULTS_PER_RUN = '10';
+
+    const slowFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      await new Promise((r) => setTimeout(r, 35));
+      if (url.includes('/runs')) {
+        return jsonResponse({ data: { id: 'run_conc', status: 'SUCCEEDED', defaultDatasetId: 'ds_conc', usageTotalUsd: 0.0026 } });
+      }
+      return jsonResponse([{ username: 'handle_one', followersCount: 100 }]);
+    });
+
+    const [r1, r2] = await Promise.all([
+      executeApprovedApifyActorRun({
+        actorId: 'apify/instagram-profile-scraper',
+        input: { usernames: ['handle_one'] },
+        schema: apifyProfileDatasetSchema,
+        maxResults: 1,
+        bypassDistributedStore: true,
+        fetchImpl: slowFetch as unknown as typeof fetch,
+      }),
+      executeApprovedApifyActorRun({
+        actorId: 'apify/instagram-profile-scraper',
+        input: { usernames: ['handle_two'] },
+        schema: apifyProfileDatasetSchema,
+        maxResults: 1,
+        bypassDistributedStore: true,
+        fetchImpl: slowFetch as unknown as typeof fetch,
+      }),
+    ]);
+
+    const outcomes = [r1, r2];
+    expect(outcomes.filter((r) => r.ok)).toHaveLength(1);
+    expect(outcomes.filter((r) => !r.ok && r.httpStatus === 429)).toHaveLength(1);
+  });
+
+  it('keeps Controlled Pilot strictly locked until commercial governance checks and owner approval are complete', () => {
+    process.env.APIFY_API_TOKEN = TEST_FAKE_TOKEN;
+    process.env.PROVIDER_APIFY_ENABLED = 'false';
+    process.env.APIFY_MAX_COST_PER_RUN_USD = '0.10';
+    process.env.APIFY_MAX_RESULTS_PER_RUN = '10';
+
+    const locked = evaluateApifyPilotGate({
+      actorRole: 'super_admin',
+      providerApprovals: {},
+      testHandles: ['handle1'],
+      costConfirmed: true,
+    });
+    expect(locked.allowed).toBe(false);
+    expect(locked.maxProfiles).toBe(5);
+    expect(locked.maxResultsPerRun).toBe(10);
+    expect(locked.maxCostPerRunUsd).toBe(0.1);
+    expect(locked.missingGates.some((m) => m.includes('PROVIDER_APIFY_ENABLED'))).toBe(true);
+    expect(locked.missingGates.some((m) => m.includes('governance checklist'))).toBe(true);
+
+    // Non-super-admin or > 5 handles or unconfirmed cost MUST also be blocked
+    const rejected = evaluateApifyPilotGate({
+      actorRole: 'analyst',
+      testHandles: ['a', 'b', 'c', 'd', 'e', 'f'],
+      costConfirmed: false,
+      proposedMaxResults: 15,
+      proposedMaxCostUsd: 0.25,
+    });
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.missingGates.some((m) => m.includes('Super Admin'))).toBe(true);
+    expect(rejected.missingGates.some((m) => m.includes('1 and 5'))).toBe(true);
+    expect(rejected.missingGates.some((m) => m.includes('maximum 10 results'))).toBe(true);
+    expect(rejected.missingGates.some((m) => m.includes('maximum $0.10'))).toBe(true);
+    expect(rejected.missingGates.some((m) => m.includes('cost confirmation'))).toBe(true);
   });
 
   it('enforces webhook size limit, header-only secret auth, timestamp drift, and duplicate event deduplication on /api/webhooks/apify', async () => {

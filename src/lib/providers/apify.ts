@@ -6,11 +6,17 @@ import {
   defaultApiGateway,
   evaluateBudgetUtilization,
   isProviderEffectivelyEnabled,
+  PROVIDER_ACTIVATION_CHECKLIST_ITEMS,
   readBoundedResponseJson,
   reconcileApiSpendReservation,
   redactSecretsAndPii,
   validateOutboundProviderUrl,
 } from '@/lib/integrations';
+import {
+  loadPersistedApifyConnection,
+  savePersistedApifyConnection,
+  type PersistedApifyConnectionRecord,
+} from '@/lib/db/repositories/apify.repo';
 import { normalizeInstagramInput } from '@/lib/instagram/normalize';
 import type {
   InstagramDataProvider,
@@ -274,12 +280,14 @@ export interface ApifyActorTelemetry {
 export interface ApifyRuntimeMetrics {
   scope: 'process_local_not_globally_aggregated';
   apiRequests: number;
+  readOnlyVerificationRequests: number;
   actorRuns: number;
   succeededRuns: number;
   failedRuns: number;
   resultsReceived: number;
   cacheHits: number;
   cacheMisses: number;
+  inFlightReservedUsd: number;
   estimatedCostUsd: number;
   confirmedCostUsd: number;
   dailyEstimatedSpentUsd: number;
@@ -294,6 +302,12 @@ export interface ApifyConnectionVerificationResult {
   ok: boolean;
   status: 'unverified' | 'verified' | 'failed';
   checkedAt: string | null;
+  lastVerifiedAt: string | null;
+  lastSuccessfulVerificationAt: string | null;
+  lastFailedVerificationAt: string | null;
+  verificationLatencyMs: number | null;
+  readOnlyVerificationCount: number;
+  storageBackend: 'postgresql' | 'process_local';
   tokenValid: boolean;
   planId: string | null;
   monthlyUsageUsd: number | null;
@@ -305,6 +319,49 @@ export interface ApifyConnectionVerificationResult {
   approvedActorAccessible: boolean;
   actorRunsStarted: 0;
   note: string;
+}
+
+export interface ApifyConfiguredLimits {
+  globalDailyCapUsd: number;
+  globalMonthlyCapUsd: number;
+  providerDailyBudgetUsd: number;
+  providerMonthlyBudgetUsd: number;
+  maxCostPerRunUsd: number;
+  maxResultsPerRun: number;
+  pollIntervalMs: number;
+  maxRunWaitMs: number;
+}
+
+export interface ApifyEffectiveLimits {
+  dailyBudgetUsd: number;
+  monthlyBudgetUsd: number;
+  remainingDailyBudgetUsd: number;
+  remainingMonthlyBudgetUsd: number;
+  remainingPlatformAllowanceUsd: number | null;
+  maxCostPerRunUsd: number;
+  maxResultsPerRun: number;
+  bindingDailySource: string;
+  bindingMonthlySource: string;
+  bindingRunCostSource: string;
+  bindingMaxResultsSource: string;
+}
+
+export interface ApifyEffectiveActorView extends ApifyApprovedActorSpec {
+  effectiveMaxResults: number;
+  effectiveMaxCostPerRunUsd: number;
+  technicallyRegistered: true;
+  legallyAuthorized: false;
+}
+
+export interface ApifyPilotGateResult {
+  allowed: boolean;
+  pilotActorId: 'apify/instagram-profile-scraper';
+  maxProfiles: 5;
+  maxResultsPerRun: number;
+  maxCostPerRunUsd: number;
+  missingGates: string[];
+  approvalsCompletedCount: number;
+  approvalsRequiredCount: number;
 }
 
 export interface ApifyAdminManagementSnapshot {
@@ -322,7 +379,9 @@ export interface ApifyAdminManagementSnapshot {
   maskedCredentialStatus: string;
   webhookSecretConfigured: boolean;
   emergencyKillSwitchActive: boolean;
+  apifyConsoleUrl: 'https://console.apify.com/';
   connectionVerification: ApifyConnectionVerificationResult;
+  /** Backwards-compatible provider limits block */
   limits: {
     dailyBudgetUsd: number;
     monthlyBudgetUsd: number;
@@ -331,6 +390,8 @@ export interface ApifyAdminManagementSnapshot {
     pollIntervalMs: number;
     maxRunWaitMs: number;
   };
+  configuredLimits: ApifyConfiguredLimits;
+  effectiveLimits: ApifyEffectiveLimits;
   budgetUtilization: {
     daily: ReturnType<typeof evaluateBudgetUtilization>;
     monthly: ReturnType<typeof evaluateBudgetUtilization>;
@@ -342,7 +403,12 @@ export interface ApifyAdminManagementSnapshot {
     ttlSeconds: number;
   };
   metrics: ApifyRuntimeMetrics;
-  approvedActors: ApifyApprovedActorSpec[];
+  approvedActors: ApifyEffectiveActorView[];
+  actorCounts: {
+    technicallyRegistered: number;
+    legallyAuthorized: number;
+  };
+  pilotReadiness: ApifyPilotGateResult;
   complianceNotice: string;
 }
 
@@ -368,6 +434,12 @@ function getDefaultConnectionStatus(): ApifyConnectionVerificationResult {
     ok: false,
     status: 'unverified',
     checkedAt: null,
+    lastVerifiedAt: null,
+    lastSuccessfulVerificationAt: null,
+    lastFailedVerificationAt: null,
+    verificationLatencyMs: null,
+    readOnlyVerificationCount: 0,
+    storageBackend: 'process_local',
     tokenValid: false,
     planId: null,
     monthlyUsageUsd: null,
@@ -378,7 +450,55 @@ function getDefaultConnectionStatus(): ApifyConnectionVerificationResult {
     approvedActorId: 'apify/instagram-profile-scraper',
     approvedActorAccessible: false,
     actorRunsStarted: 0,
-    note: 'Read-only server-side verification has not been executed in this process yet.',
+    note: 'Read-only server-side verification has not been executed yet.',
+  };
+}
+
+function fromPersistedRecord(rec: PersistedApifyConnectionRecord): ApifyConnectionVerificationResult {
+  return {
+    ok: rec.status === 'verified',
+    status: rec.status,
+    checkedAt: rec.lastVerifiedAt,
+    lastVerifiedAt: rec.lastVerifiedAt,
+    lastSuccessfulVerificationAt: rec.lastSuccessfulVerificationAt,
+    lastFailedVerificationAt: rec.lastFailedVerificationAt,
+    verificationLatencyMs: rec.verificationLatencyMs,
+    readOnlyVerificationCount: rec.readOnlyVerificationCount,
+    storageBackend: rec.storageBackend,
+    tokenValid: rec.tokenValid,
+    planId: rec.planId,
+    monthlyUsageUsd: rec.monthlyUsageUsd,
+    maxMonthlyUsageUsd: rec.maxMonthlyUsageUsd,
+    remainingAllowanceUsd: rec.remainingAllowanceUsd,
+    maxConcurrentRuns: rec.maxConcurrentRuns,
+    dataRetentionDays: rec.dataRetentionDays,
+    approvedActorId: rec.approvedActorId,
+    approvedActorAccessible: rec.approvedActorAccessible,
+    actorRunsStarted: 0,
+    note: rec.note,
+  };
+}
+
+function toPersistedRecord(res: ApifyConnectionVerificationResult): PersistedApifyConnectionRecord {
+  return {
+    status: res.status,
+    lastVerifiedAt: res.lastVerifiedAt ?? res.checkedAt,
+    lastSuccessfulVerificationAt: res.lastSuccessfulVerificationAt,
+    lastFailedVerificationAt: res.lastFailedVerificationAt,
+    verificationLatencyMs: res.verificationLatencyMs,
+    readOnlyVerificationCount: res.readOnlyVerificationCount,
+    tokenValid: res.tokenValid,
+    planId: res.planId,
+    monthlyUsageUsd: res.monthlyUsageUsd,
+    maxMonthlyUsageUsd: res.maxMonthlyUsageUsd,
+    remainingAllowanceUsd: res.remainingAllowanceUsd,
+    maxConcurrentRuns: res.maxConcurrentRuns,
+    dataRetentionDays: res.dataRetentionDays,
+    approvedActorId: 'apify/instagram-profile-scraper',
+    approvedActorAccessible: res.approvedActorAccessible,
+    actorRunsStarted: 0,
+    note: res.note,
+    storageBackend: res.storageBackend,
   };
 }
 
@@ -405,12 +525,14 @@ function getApifyMetricsState(): ApifyRuntimeMetrics {
     globalThis.__vieworaApifyMetrics = {
       scope: 'process_local_not_globally_aggregated',
       apiRequests: 0,
+      readOnlyVerificationRequests: 0,
       actorRuns: 0,
       succeededRuns: 0,
       failedRuns: 0,
       resultsReceived: 0,
       cacheHits: 0,
       cacheMisses: 0,
+      inFlightReservedUsd: 0,
       estimatedCostUsd: 0,
       confirmedCostUsd: 0,
       dailyEstimatedSpentUsd: 0,
@@ -490,22 +612,64 @@ const apifyActorMetaSchema = z.object({
 export async function verifyApifyReadOnlyConnection(options?: {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  bypassPersistence?: boolean;
 }): Promise<ApifyConnectionVerificationResult> {
+  const startedAt = Date.now();
   const checkedAt = new Date().toISOString();
   const env = getEnv();
   const token = (env.APIFY_API_TOKEN || '').trim();
   const fetchFn = options?.fetchImpl ?? fetch;
   const timeoutMs = Math.max(2000, Math.min(options?.timeoutMs ?? 8000, 15000));
+  const metrics = getApifyMetricsState();
+  metrics.readOnlyVerificationRequests += 1;
+
+  const persistedPrev = !options?.bypassPersistence
+    ? await loadPersistedApifyConnection().catch(() => null)
+    : null;
+  const prev = persistedPrev
+    ? fromPersistedRecord(persistedPrev)
+    : getLastApifyConnectionVerification();
+  const nextCount = prev.readOnlyVerificationCount + 1;
+
+  const finalize = async (
+    partial: Omit<
+      ApifyConnectionVerificationResult,
+      | 'checkedAt'
+      | 'lastVerifiedAt'
+      | 'lastSuccessfulVerificationAt'
+      | 'lastFailedVerificationAt'
+      | 'verificationLatencyMs'
+      | 'readOnlyVerificationCount'
+      | 'storageBackend'
+    >
+  ): Promise<ApifyConnectionVerificationResult> => {
+    const latencyMs = Math.max(0, Date.now() - startedAt);
+    const assembled: ApifyConnectionVerificationResult = {
+      ...partial,
+      checkedAt,
+      lastVerifiedAt: checkedAt,
+      lastSuccessfulVerificationAt:
+        partial.status === 'verified' ? checkedAt : prev.lastSuccessfulVerificationAt,
+      lastFailedVerificationAt:
+        partial.status === 'failed' ? checkedAt : prev.lastFailedVerificationAt,
+      verificationLatencyMs: latencyMs,
+      readOnlyVerificationCount: nextCount,
+      storageBackend: 'process_local',
+    };
+    const saved = !options?.bypassPersistence
+      ? fromPersistedRecord(await savePersistedApifyConnection(toPersistedRecord(assembled)))
+      : assembled;
+    globalThis.__vieworaApifyConnectionStatus = saved;
+    return saved;
+  };
 
   if (!token || /^(your_|replace_me|placeholder|changeme|example)/i.test(token)) {
-    const unconf: ApifyConnectionVerificationResult = {
+    return finalize({
       ...getDefaultConnectionStatus(),
+      ok: false,
       status: 'failed',
-      checkedAt,
       note: 'APIFY_API_TOKEN is missing or contains a placeholder value.',
-    };
-    globalThis.__vieworaApifyConnectionStatus = unconf;
-    return unconf;
+    });
   }
 
   const urls = {
@@ -517,14 +681,12 @@ export async function verifyApifyReadOnlyConnection(options?: {
   for (const url of Object.values(urls)) {
     const ssrf = validateOutboundProviderUrl(APIFY_PROVIDER_ID, url);
     if (!ssrf.ok) {
-      const blocked: ApifyConnectionVerificationResult = {
+      return finalize({
         ...getDefaultConnectionStatus(),
+        ok: false,
         status: 'failed',
-        checkedAt,
         note: ssrf.error,
-      };
-      globalThis.__vieworaApifyConnectionStatus = blocked;
-      return blocked;
+      });
     }
   }
 
@@ -549,25 +711,21 @@ export async function verifyApifyReadOnlyConnection(options?: {
       limitsRes.status === 401 ||
       limitsRes.status === 403
     ) {
-      const authFailed: ApifyConnectionVerificationResult = {
+      return finalize({
         ...getDefaultConnectionStatus(),
+        ok: false,
         status: 'failed',
-        checkedAt,
         note: `Apify rejected APIFY_API_TOKEN (HTTP ${meRes.status}/${limitsRes.status}). Verify token validity and permissions.`,
-      };
-      globalThis.__vieworaApifyConnectionStatus = authFailed;
-      return authFailed;
+      });
     }
 
     if (!meRes.ok || !limitsRes.ok) {
-      const errRes: ApifyConnectionVerificationResult = {
+      return finalize({
         ...getDefaultConnectionStatus(),
+        ok: false,
         status: 'failed',
-        checkedAt,
         note: `Read-only Apify check failed (users/me HTTP ${meRes.status}, limits HTTP ${limitsRes.status}).`,
-      };
-      globalThis.__vieworaApifyConnectionStatus = errRes;
-      return errRes;
+      });
     }
 
     const [meJson, limitsJson, actorJson] = await Promise.all([
@@ -579,14 +737,12 @@ export async function verifyApifyReadOnlyConnection(options?: {
     ]);
 
     if (!meJson.ok || !limitsJson.ok) {
-      const parseFail: ApifyConnectionVerificationResult = {
+      return finalize({
         ...getDefaultConnectionStatus(),
+        ok: false,
         status: 'failed',
-        checkedAt,
         note: 'Apify read-only response failed bounded JSON parsing.',
-      };
-      globalThis.__vieworaApifyConnectionStatus = parseFail;
-      return parseFail;
+      });
     }
 
     const parsedMe = apifyUserMeSchema.safeParse(meJson.data);
@@ -594,14 +750,12 @@ export async function verifyApifyReadOnlyConnection(options?: {
     const parsedActor = actorJson.ok ? apifyActorMetaSchema.safeParse(actorJson.data) : null;
 
     if (!parsedMe.success || !parsedLimits.success) {
-      const schemaFail: ApifyConnectionVerificationResult = {
+      return finalize({
         ...getDefaultConnectionStatus(),
+        ok: false,
         status: 'failed',
-        checkedAt,
         note: 'Apify read-only response failed strict Zod schema validation.',
-      };
-      globalThis.__vieworaApifyConnectionStatus = schemaFail;
-      return schemaFail;
+      });
     }
 
     const monthlyUsageUsd = parsedLimits.data.data.current?.monthlyUsageUsd ?? null;
@@ -611,10 +765,9 @@ export async function verifyApifyReadOnlyConnection(options?: {
         ? Number(Math.max(0, maxMonthlyUsageUsd - monthlyUsageUsd).toFixed(4))
         : null;
 
-    const verified: ApifyConnectionVerificationResult = {
+    return finalize({
       ok: true,
       status: 'verified',
-      checkedAt,
       tokenValid: true,
       planId: parsedMe.data.data.plan?.id ?? null,
       monthlyUsageUsd,
@@ -628,23 +781,19 @@ export async function verifyApifyReadOnlyConnection(options?: {
       note: Boolean(parsedActor?.success)
         ? 'Read-only Bearer authentication, account limits, and apify/instagram-profile-scraper metadata verified ($0 spent).'
         : 'Token and limits verified ($0 spent), but apify/instagram-profile-scraper metadata check returned non-200.',
-    };
-    globalThis.__vieworaApifyConnectionStatus = verified;
-    return verified;
+    });
   } catch (err) {
     clearTimeout(timer);
-    const netFail: ApifyConnectionVerificationResult = {
+    return finalize({
       ...getDefaultConnectionStatus(),
+      ok: false,
       status: 'failed',
-      checkedAt,
       note: redactSecretsAndPii(
         err instanceof Error
           ? `Read-only Apify connection error: ${err.message}`
           : 'Network error reaching api.apify.com.'
       ),
-    };
-    globalThis.__vieworaApifyConnectionStatus = netFail;
-    return netFail;
+    });
   }
 }
 
@@ -703,34 +852,244 @@ export function isApprovedApifyActor(actorId: string): actorId is ApifyActorId {
   return Object.prototype.hasOwnProperty.call(APIFY_APPROVED_ACTORS, actorId);
 }
 
-function clampActorRunCaps(
-  spec: ApifyApprovedActorSpec,
-  requestedMaxResults?: number,
-  requestedMaxCostUsd?: number
-): { maxResults: number; maxCostUsd: number; estimatedCostUsd: number } {
+/**
+ * Computes strict lowest-applicable effective limits across:
+ *   1. Global application budget (API_DAILY_COST_CAP_USD / API_MONTHLY_COST_CAP_USD)
+ *   2. Provider budget (APIFY_DAILY_BUDGET_USD / APIFY_MONTHLY_BUDGET_USD / APIFY_MAX_COST_PER_RUN_USD / APIFY_MAX_RESULTS_PER_RUN)
+ *   3. Remaining Apify platform allowance (from verified /v2/users/me/limits)
+ *   4. Current spend + in-flight atomic reservations
+ *   5. Optional membership entitlement cap
+ */
+export function computeEffectiveApifyLimits(options?: {
+  connectionVerification?: ApifyConnectionVerificationResult;
+  membershipMaxResults?: number | null;
+  membershipRemainingBudgetUsd?: number | null;
+}): {
+  configuredLimits: ApifyConfiguredLimits;
+  effectiveLimits: ApifyEffectiveLimits;
+} {
   const env = getEnv();
-  const maxResults = Math.max(
-    1,
-    Math.min(
-      requestedMaxResults ?? spec.defaultMaxResults,
-      spec.hardMaxResults,
-      env.APIFY_MAX_RESULTS_PER_RUN
-    )
+  const metrics = getApifyMetricsState();
+  const conn = options?.connectionVerification ?? getLastApifyConnectionVerification();
+  const remainingPlatform =
+    typeof conn.remainingAllowanceUsd === 'number' && Number.isFinite(conn.remainingAllowanceUsd)
+      ? Math.max(0, conn.remainingAllowanceUsd)
+      : null;
+
+  const configuredLimits: ApifyConfiguredLimits = {
+    globalDailyCapUsd: env.API_DAILY_COST_CAP_USD,
+    globalMonthlyCapUsd: env.API_MONTHLY_COST_CAP_USD,
+    providerDailyBudgetUsd: env.APIFY_DAILY_BUDGET_USD,
+    providerMonthlyBudgetUsd: env.APIFY_MONTHLY_BUDGET_USD,
+    maxCostPerRunUsd: env.APIFY_MAX_COST_PER_RUN_USD,
+    maxResultsPerRun: env.APIFY_MAX_RESULTS_PER_RUN,
+    pollIntervalMs: env.APIFY_POLL_INTERVAL_MS,
+    maxRunWaitMs: env.APIFY_MAX_RUN_WAIT_MS,
+  };
+
+  // Daily effective cap = min(global daily, provider daily, remaining platform allowance)
+  let effectiveDaily = Math.min(env.API_DAILY_COST_CAP_USD, env.APIFY_DAILY_BUDGET_USD);
+  let bindingDailySource =
+    env.APIFY_DAILY_BUDGET_USD <= env.API_DAILY_COST_CAP_USD
+      ? 'APIFY_DAILY_BUDGET_USD'
+      : 'API_DAILY_COST_CAP_USD';
+  if (remainingPlatform !== null && remainingPlatform < effectiveDaily) {
+    effectiveDaily = remainingPlatform;
+    bindingDailySource = 'Apify remaining platform allowance';
+  }
+
+  // Monthly effective cap = min(global monthly, provider monthly, remaining platform allowance)
+  let effectiveMonthly = Math.min(env.API_MONTHLY_COST_CAP_USD, env.APIFY_MONTHLY_BUDGET_USD);
+  let bindingMonthlySource =
+    env.APIFY_MONTHLY_BUDGET_USD <= env.API_MONTHLY_COST_CAP_USD
+      ? 'APIFY_MONTHLY_BUDGET_USD'
+      : 'API_MONTHLY_COST_CAP_USD';
+  if (remainingPlatform !== null && remainingPlatform < effectiveMonthly) {
+    effectiveMonthly = remainingPlatform;
+    bindingMonthlySource = 'Apify remaining platform allowance';
+  }
+
+  const activeDailySpend =
+    Math.max(metrics.dailyConfirmedSpentUsd, metrics.dailyEstimatedSpentUsd) +
+    metrics.inFlightReservedUsd;
+  const activeMonthlySpend =
+    Math.max(metrics.monthlyConfirmedSpentUsd, metrics.monthlyEstimatedSpentUsd) +
+    metrics.inFlightReservedUsd;
+
+  const remainingDailyBudgetUsd = Number(Math.max(0, effectiveDaily - activeDailySpend).toFixed(6));
+  const remainingMonthlyBudgetUsd = Number(
+    Math.max(0, effectiveMonthly - activeMonthlySpend).toFixed(6)
   );
-  const maxCostUsd = Number(
-    Math.max(
-      0.01,
-      Math.min(
-        requestedMaxCostUsd ?? spec.hardMaxCostPerRunUsd,
-        spec.hardMaxCostPerRunUsd,
-        env.APIFY_MAX_COST_PER_RUN_USD
-      )
-    ).toFixed(4)
-  );
+
+  // Per-run cost cap = min(provider max/run, remaining daily, remaining monthly, platform allowance, membership cap)
+  let effectiveRunCost = env.APIFY_MAX_COST_PER_RUN_USD;
+  let bindingRunCostSource = 'APIFY_MAX_COST_PER_RUN_USD';
+  if (remainingDailyBudgetUsd < effectiveRunCost) {
+    effectiveRunCost = remainingDailyBudgetUsd;
+    bindingRunCostSource = 'Remaining daily budget';
+  }
+  if (remainingMonthlyBudgetUsd < effectiveRunCost) {
+    effectiveRunCost = remainingMonthlyBudgetUsd;
+    bindingRunCostSource = 'Remaining monthly budget';
+  }
+  if (remainingPlatform !== null && remainingPlatform < effectiveRunCost) {
+    effectiveRunCost = remainingPlatform;
+    bindingRunCostSource = 'Apify remaining platform allowance';
+  }
+  if (
+    typeof options?.membershipRemainingBudgetUsd === 'number' &&
+    options.membershipRemainingBudgetUsd < effectiveRunCost
+  ) {
+    effectiveRunCost = Math.max(0, options.membershipRemainingBudgetUsd);
+    bindingRunCostSource = 'Membership entitlement budget';
+  }
+
+  let effectiveMaxResults = env.APIFY_MAX_RESULTS_PER_RUN;
+  let bindingMaxResultsSource = 'APIFY_MAX_RESULTS_PER_RUN';
+  if (
+    typeof options?.membershipMaxResults === 'number' &&
+    options.membershipMaxResults >= 0 &&
+    options.membershipMaxResults < effectiveMaxResults
+  ) {
+    effectiveMaxResults = Math.floor(options.membershipMaxResults);
+    bindingMaxResultsSource = 'Membership entitlement quota';
+  }
+
+  return {
+    configuredLimits,
+    effectiveLimits: {
+      dailyBudgetUsd: Number(effectiveDaily.toFixed(4)),
+      monthlyBudgetUsd: Number(effectiveMonthly.toFixed(4)),
+      remainingDailyBudgetUsd,
+      remainingMonthlyBudgetUsd,
+      remainingPlatformAllowanceUsd: remainingPlatform,
+      maxCostPerRunUsd: Number(Math.max(0, effectiveRunCost).toFixed(4)),
+      maxResultsPerRun: Math.max(0, effectiveMaxResults),
+      bindingDailySource,
+      bindingMonthlySource,
+      bindingRunCostSource,
+      bindingMaxResultsSource,
+    },
+  };
+}
+
+export function computeEffectiveActorLimits(
+  spec: ApifyApprovedActorSpec,
+  effectiveLimits: ApifyEffectiveLimits,
+  options?: {
+    requestedMaxResults?: number;
+    requestedMaxCostUsd?: number;
+    membershipMaxResults?: number | null;
+  }
+): {
+  effectiveMaxResults: number;
+  effectiveMaxCostPerRunUsd: number;
+  estimatedCostUsd: number;
+} {
+  const candidatesResults = [
+    spec.hardMaxResults,
+    effectiveLimits.maxResultsPerRun,
+    ...(typeof options?.requestedMaxResults === 'number' ? [options.requestedMaxResults] : []),
+    ...(typeof options?.membershipMaxResults === 'number' ? [options.membershipMaxResults] : []),
+  ];
+  const effectiveMaxResults = Math.max(0, Math.floor(Math.min(...candidatesResults)));
+
+  const candidatesCost = [
+    spec.hardMaxCostPerRunUsd,
+    effectiveLimits.maxCostPerRunUsd,
+    effectiveLimits.remainingDailyBudgetUsd,
+    effectiveLimits.remainingMonthlyBudgetUsd,
+    ...(typeof effectiveLimits.remainingPlatformAllowanceUsd === 'number'
+      ? [effectiveLimits.remainingPlatformAllowanceUsd]
+      : []),
+    ...(typeof options?.requestedMaxCostUsd === 'number' ? [options.requestedMaxCostUsd] : []),
+  ];
+  const effectiveMaxCostPerRunUsd = Number(Math.max(0, Math.min(...candidatesCost)).toFixed(4));
+  // Expected cost of fetching effectiveMaxResults items — MUST NOT be clamped downward
+  // to remaining budget, otherwise pre-flight budget exhaustion checks would be bypassed.
   const estimatedCostUsd = Number(
-    Math.min(maxCostUsd, (maxResults / 1000) * spec.estimatedUsdPer1000Results.freeTier).toFixed(6)
+    ((effectiveMaxResults / 1000) * spec.estimatedUsdPer1000Results.freeTier).toFixed(6)
   );
-  return { maxResults, maxCostUsd, estimatedCostUsd };
+
+  return {
+    effectiveMaxResults,
+    effectiveMaxCostPerRunUsd,
+    estimatedCostUsd,
+  };
+}
+
+/**
+ * Evaluates hard owner-only Controlled Pilot eligibility for `apify/instagram-profile-scraper`.
+ * Never auto-approves any compliance requirement; pilot stays strictly disabled until
+ * PROVIDER_APIFY_ENABLED=true AND all 10 governance checks are explicitly approved.
+ */
+export function evaluateApifyPilotGate(options?: {
+  providerApprovals?: Record<string, boolean>;
+  actorRole?: string;
+  testHandles?: string[];
+  costConfirmed?: boolean;
+  proposedMaxResults?: number;
+  proposedMaxCostUsd?: number;
+}): ApifyPilotGateResult {
+  const cred = checkProviderCredentials(APIFY_PROVIDER_ID);
+  const gatewaySnap = defaultApiGateway.getIntegrationCenterSnapshot();
+  const killSwitched =
+    gatewaySnap.costControl.globalKillSwitchActive ||
+    Boolean(gatewaySnap.costControl.perProviderKillSwitches[APIFY_PROVIDER_ID]);
+  const { effectiveLimits } = computeEffectiveApifyLimits();
+
+  const pilotMaxResults = Math.min(10, effectiveLimits.maxResultsPerRun);
+  const pilotMaxCostUsd = Number(Math.min(0.1, effectiveLimits.maxCostPerRunUsd).toFixed(4));
+  const approvals = options?.providerApprovals ?? {};
+  const requiredKeys = PROVIDER_ACTIVATION_CHECKLIST_ITEMS.map((i) => i.key);
+  const approvalsCompletedCount = requiredKeys.filter((k) => Boolean(approvals[k])).length;
+
+  const missingGates: string[] = [];
+  if (options?.actorRole && options.actorRole !== 'super_admin') {
+    missingGates.push('Pilot execution is restricted exclusively to Super Admin accounts.');
+  }
+  if (!cred.flagEnabled) {
+    missingGates.push('PROVIDER_APIFY_ENABLED is false (provider remains disabled).');
+  }
+  if (!cred.credentialsConfigured) {
+    missingGates.push('APIFY_API_TOKEN server secret is not configured.');
+  }
+  if (killSwitched) {
+    missingGates.push('Apify emergency kill switch is active.');
+  }
+  if (approvalsCompletedCount < requiredKeys.length) {
+    missingGates.push(
+      `Commercial governance checklist incomplete (${approvalsCompletedCount}/${requiredKeys.length} checks approved; legal counsel sign-off required).`
+    );
+  }
+  if (pilotMaxCostUsd <= 0 || pilotMaxResults <= 0) {
+    missingGates.push('Effective remaining Apify budget or result allowance is exhausted.');
+  }
+  if (options?.testHandles !== undefined) {
+    if (options.testHandles.length === 0 || options.testHandles.length > 5) {
+      missingGates.push('Controlled pilot requires between 1 and 5 explicitly authorized public handles.');
+    }
+  }
+  if (typeof options?.proposedMaxResults === 'number' && options.proposedMaxResults > 10) {
+    missingGates.push('Pilot limit exceeded: maximum 10 results per run.');
+  }
+  if (typeof options?.proposedMaxCostUsd === 'number' && options.proposedMaxCostUsd > 0.1) {
+    missingGates.push('Pilot limit exceeded: maximum $0.10 proposed cost per run.');
+  }
+  if (options?.costConfirmed === false) {
+    missingGates.push('Explicit operator cost confirmation is required before execution.');
+  }
+
+  return {
+    allowed: missingGates.length === 0,
+    pilotActorId: 'apify/instagram-profile-scraper',
+    maxProfiles: 5,
+    maxResultsPerRun: pilotMaxResults,
+    maxCostPerRunUsd: pilotMaxCostUsd,
+    missingGates,
+    approvalsCompletedCount,
+    approvalsRequiredCount: requiredKeys.length,
+  };
 }
 
 function mapApifyPostType(raw?: string): 'image' | 'carousel' | 'reel' {
@@ -856,6 +1215,8 @@ export interface ApifyActorRunRequest<T> {
   tenantId?: string;
   maxResults?: number;
   maxCostPerRunUsd?: number;
+  membershipMaxResults?: number | null;
+  membershipRemainingBudgetUsd?: number | null;
   cacheTtlSeconds?: number;
   bypassDistributedStore?: boolean;
   /** Optional custom fetch implementation for mocked unit/contract tests */
@@ -911,23 +1272,38 @@ export async function executeApprovedApifyActorRun<T>(
 
   const spec = APIFY_APPROVED_ACTORS[req.actorId];
   const env = getEnv();
-  const { maxResults, maxCostUsd, estimatedCostUsd } = clampActorRunCaps(
-    spec,
-    req.maxResults,
-    req.maxCostPerRunUsd
-  );
 
-  // Enforce Apify-specific daily & monthly budget caps before touching network
-  const activeDailySpend = Math.max(metrics.dailyConfirmedSpentUsd, metrics.dailyEstimatedSpentUsd);
-  const activeMonthlySpend = Math.max(
-    metrics.monthlyConfirmedSpentUsd,
-    metrics.monthlyEstimatedSpentUsd
-  );
+  // Compute strict lowest-applicable effective limits across Global, Provider, Actor, Membership & Platform Allowance
+  const { effectiveLimits } = computeEffectiveApifyLimits({
+    membershipMaxResults: req.membershipMaxResults,
+    membershipRemainingBudgetUsd: req.membershipRemainingBudgetUsd,
+  });
+  const actorLimits = computeEffectiveActorLimits(spec, effectiveLimits, {
+    requestedMaxResults: req.maxResults ?? spec.defaultMaxResults,
+    requestedMaxCostUsd: req.maxCostPerRunUsd,
+    membershipMaxResults: req.membershipMaxResults,
+  });
+  const maxResults = actorLimits.effectiveMaxResults;
+  const maxCostUsd = actorLimits.effectiveMaxCostPerRunUsd;
+  const estimatedCostUsd = actorLimits.estimatedCostUsd;
+
+  const tenantScope = (req.tenantId || 'public_shared').trim().toLowerCase();
+  const idempotencyKey = buildIdempotencyKey(spec.actorId, req.input, tenantScope);
+  const cacheKey = `actor:${spec.apiSlug}:${tenantScope}:${idempotencyKey}`;
+  const fullGatewayCacheKey = `${APIFY_PROVIDER_ID}:${cacheKey}`;
+  const cachedHit = defaultApiGateway.getCached<T[]>(fullGatewayCacheKey);
+
+  // Enforce effective remaining budget BEFORE network call (skipping budget block on valid cache hits)
   if (
-    env.APIFY_DAILY_BUDGET_USD <= 0 ||
-    activeDailySpend + estimatedCostUsd > env.APIFY_DAILY_BUDGET_USD ||
-    env.APIFY_MONTHLY_BUDGET_USD <= 0 ||
-    activeMonthlySpend + estimatedCostUsd > env.APIFY_MONTHLY_BUDGET_USD
+    !cachedHit &&
+    (maxResults <= 0 ||
+      maxCostUsd <= 0 ||
+      estimatedCostUsd <= 0 ||
+      maxCostUsd < estimatedCostUsd ||
+      effectiveLimits.remainingDailyBudgetUsd < estimatedCostUsd ||
+      effectiveLimits.remainingMonthlyBudgetUsd < estimatedCostUsd ||
+      (effectiveLimits.remainingPlatformAllowanceUsd !== null &&
+        effectiveLimits.remainingPlatformAllowanceUsd < estimatedCostUsd))
   ) {
     return {
       ok: false,
@@ -940,24 +1316,29 @@ export async function executeApprovedApifyActorRun<T>(
       estimatedCostUsd: 0,
       confirmedCostUsd: null,
       httpStatus: 429,
-      error: `Apify budget ceiling reached (daily cap $${env.APIFY_DAILY_BUDGET_USD.toFixed(2)}, monthly cap $${env.APIFY_MONTHLY_BUDGET_USD.toFixed(2)}).`,
+      error: `Apify effective budget ceiling reached (effective daily $${effectiveLimits.dailyBudgetUsd.toFixed(2)}, effective monthly $${effectiveLimits.monthlyBudgetUsd.toFixed(2)}, binding: ${effectiveLimits.bindingRunCostSource}).`,
     };
   }
 
-  const tenantScope = (req.tenantId || 'public_shared').trim().toLowerCase();
-  const idempotencyKey = buildIdempotencyKey(spec.actorId, req.input, tenantScope);
-  const cacheKey = `actor:${spec.apiSlug}:${tenantScope}:${idempotencyKey}`;
+  // Synchronously reserve estimated cost in-flight BEFORE awaiting async I/O
+  // so concurrent requests cannot race past daily/monthly/platform budget ceilings.
+  const reservedInFlight = cachedHit ? 0 : estimatedCostUsd;
+  if (reservedInFlight > 0) {
+    metrics.inFlightReservedUsd = Number((metrics.inFlightReservedUsd + reservedInFlight).toFixed(6));
+  }
   const fetchFn = req.fetchImpl ?? fetch;
 
   let capturedRunId: string | null = null;
   let capturedConfirmedCostUsd: number | null = null;
 
-  const gatewayResult = await defaultApiGateway.execute<T[]>({
-    providerId: APIFY_PROVIDER_ID,
-    operation: `actor_run:${spec.actorId}`,
-    cacheKey,
-    cacheTtlSeconds: req.cacheTtlSeconds ?? 1800,
-    estimatedCostUsd,
+  let gatewayResult;
+  try {
+    gatewayResult = await defaultApiGateway.execute<T[]>({
+      providerId: APIFY_PROVIDER_ID,
+      operation: `actor_run:${spec.actorId}`,
+      cacheKey,
+      cacheTtlSeconds: req.cacheTtlSeconds ?? 1800,
+      estimatedCostUsd,
     schema: req.schema,
     bypassDistributedStore: req.bypassDistributedStore,
     policyOverride: {
@@ -1199,6 +1580,13 @@ export async function executeApprovedApifyActorRun<T>(
       };
     },
   });
+  } finally {
+    if (reservedInFlight > 0) {
+      metrics.inFlightReservedUsd = Number(
+        Math.max(0, metrics.inFlightReservedUsd - reservedInFlight).toFixed(6)
+      );
+    }
+  }
 
   if (gatewayResult.fromCache) {
     metrics.cacheHits += 1;
@@ -1225,7 +1613,10 @@ export async function executeApprovedApifyActorRun<T>(
  * Returns the consolidated Apify management snapshot for the Super Admin
  * Integration Center. Strictly masks all credentials and never exposes secrets.
  */
-export function getApifyAdminSnapshot(): ApifyAdminManagementSnapshot {
+export function getApifyAdminSnapshot(options?: {
+  connectionOverride?: ApifyConnectionVerificationResult;
+  providerApprovals?: Record<string, boolean>;
+}): ApifyAdminManagementSnapshot {
   const env = getEnv();
   const cred = checkProviderCredentials(APIFY_PROVIDER_ID);
   const gatewaySnap = defaultApiGateway.getIntegrationCenterSnapshot();
@@ -1234,6 +1625,11 @@ export function getApifyAdminSnapshot(): ApifyAdminManagementSnapshot {
     Boolean(gatewaySnap.costControl.perProviderKillSwitches[APIFY_PROVIDER_ID]);
 
   const metrics = getApifyMetricsState();
+  const connectionVerification = options?.connectionOverride ?? getLastApifyConnectionVerification();
+  const { configuredLimits, effectiveLimits } = computeEffectiveApifyLimits({
+    connectionVerification,
+  });
+
   const totalLookups = metrics.cacheHits + metrics.cacheMisses;
   const hitRatePercent =
     totalLookups > 0 ? Number(((metrics.cacheHits / totalLookups) * 100).toFixed(1)) : 0;
@@ -1260,6 +1656,23 @@ export function getApifyAdminSnapshot(): ApifyAdminManagementSnapshot {
   const dailyBasis = Math.max(metrics.dailyConfirmedSpentUsd, metrics.dailyEstimatedSpentUsd);
   const monthlyBasis = Math.max(metrics.monthlyConfirmedSpentUsd, metrics.monthlyEstimatedSpentUsd);
 
+  const approvedActors: ApifyEffectiveActorView[] = Object.values(APIFY_APPROVED_ACTORS).map(
+    (spec) => {
+      const eff = computeEffectiveActorLimits(spec, effectiveLimits);
+      return {
+        ...spec,
+        effectiveMaxResults: eff.effectiveMaxResults,
+        effectiveMaxCostPerRunUsd: eff.effectiveMaxCostPerRunUsd,
+        technicallyRegistered: true,
+        legallyAuthorized: false,
+      };
+    }
+  );
+
+  const pilotReadiness = evaluateApifyPilotGate({
+    providerApprovals: options?.providerApprovals,
+  });
+
   return {
     providerId: APIFY_PROVIDER_ID,
     readinessState,
@@ -1270,7 +1683,8 @@ export function getApifyAdminSnapshot(): ApifyAdminManagementSnapshot {
     maskedCredentialStatus: getMaskedApifyTokenStatus(env.APIFY_API_TOKEN),
     webhookSecretConfigured: Boolean((env.APIFY_WEBHOOK_SECRET || '').trim().length >= 16),
     emergencyKillSwitchActive: killSwitched,
-    connectionVerification: getLastApifyConnectionVerification(),
+    apifyConsoleUrl: 'https://console.apify.com/',
+    connectionVerification,
     limits: {
       dailyBudgetUsd: env.APIFY_DAILY_BUDGET_USD,
       monthlyBudgetUsd: env.APIFY_MONTHLY_BUDGET_USD,
@@ -1279,9 +1693,11 @@ export function getApifyAdminSnapshot(): ApifyAdminManagementSnapshot {
       pollIntervalMs: env.APIFY_POLL_INTERVAL_MS,
       maxRunWaitMs: env.APIFY_MAX_RUN_WAIT_MS,
     },
+    configuredLimits,
+    effectiveLimits,
     budgetUtilization: {
-      daily: evaluateBudgetUtilization('apify_daily', dailyBasis, env.APIFY_DAILY_BUDGET_USD),
-      monthly: evaluateBudgetUtilization('apify_monthly', monthlyBasis, env.APIFY_MONTHLY_BUDGET_USD),
+      daily: evaluateBudgetUtilization('apify_daily', dailyBasis, effectiveLimits.dailyBudgetUsd),
+      monthly: evaluateBudgetUtilization('apify_monthly', monthlyBasis, effectiveLimits.monthlyBudgetUsd),
     },
     cachePerformance: {
       hits: metrics.cacheHits,
@@ -1299,10 +1715,34 @@ export function getApifyAdminSnapshot(): ApifyAdminManagementSnapshot {
         'apify/instagram-search-scraper': { ...metrics.perActor['apify/instagram-search-scraper'] },
       },
     },
-    approvedActors: Object.values(APIFY_APPROVED_ACTORS),
+    approvedActors,
+    actorCounts: {
+      technicallyRegistered: approvedActors.length,
+      legallyAuthorized: 0,
+    },
+    pilotReadiness,
     complianceNotice:
-      'Disabled by default (PROVIDER_APIFY_ENABLED=false). Public visibility or Apify Store availability does NOT prove Meta/Instagram commercial rights; legal counsel sign-off required prior to live activation.',
+      'Disabled by default (PROVIDER_APIFY_ENABLED=false). Technically registered Actors are NOT legally authorized for live execution until counsel clears Meta/Instagram & Apify commercial terms.',
   };
+}
+
+/**
+ * Hydrates persisted PostgreSQL Apify connection verification state so Super Admin
+ * panels preserve verification status, timestamps, and account limits across
+ * Vercel serverless cold starts and page reloads.
+ */
+export async function loadApifyAdminSnapshot(options?: {
+  providerApprovals?: Record<string, boolean>;
+}): Promise<ApifyAdminManagementSnapshot> {
+  const persisted = await loadPersistedApifyConnection().catch(() => null);
+  const connectionOverride = persisted ? fromPersistedRecord(persisted) : undefined;
+  if (connectionOverride) {
+    globalThis.__vieworaApifyConnectionStatus = connectionOverride;
+  }
+  return getApifyAdminSnapshot({
+    connectionOverride,
+    providerApprovals: options?.providerApprovals,
+  });
 }
 
 /**

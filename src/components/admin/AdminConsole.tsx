@@ -234,6 +234,9 @@ export function AdminConsole({
     apifyManagement
   );
   const [apifyVerifyBusy, setApifyVerifyBusy] = useState(false);
+  const [pilotHandlesInput, setPilotHandlesInput] = useState('');
+  const [pilotCostConfirmed, setPilotCostConfirmed] = useState(false);
+  const [pilotBusy, setPilotBusy] = useState(false);
   const [providerApprovals, setProviderApprovals] = useState<ProviderApprovalMap>(
     initialProviderApprovals
   );
@@ -1805,7 +1808,7 @@ export function AdminConsole({
 
                 {/* Consolidated Apify Primary Data Provider Management Panel */}
                 {apifyState ? (
-                  <div className="rounded-xl border border-violet-200/80 bg-slate-50 p-4 text-xs dark:border-violet-900/50 dark:bg-[#0F172A]">
+                  <div className="space-y-4 rounded-xl border border-violet-200/80 bg-slate-50 p-4 text-xs dark:border-violet-900/50 dark:bg-[#0F172A]">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1832,7 +1835,7 @@ export function AdminConsole({
                                   : 'bg-slate-200 text-slate-700 dark:bg-[#192337] dark:text-slate-300'
                             }`}
                           >
-                            Connection: {apifyState.connectionVerification.status}
+                            Connection: {apifyState.connectionVerification.status} ({apifyState.connectionVerification.storageBackend})
                           </span>
                         </div>
                         <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
@@ -1840,6 +1843,26 @@ export function AdminConsole({
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={apifyState.apifyConsoleUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0F172A] hover:border-[#7957FF] dark:border-[#263047] dark:bg-[#131C2E] dark:text-slate-200"
+                        >
+                          Open Apify Console ↗
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedApprovalProvider('apify_public_instagram');
+                            document
+                              .getElementById('apify-governance-checklist')
+                              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                          }}
+                          className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0F172A] hover:border-[#7957FF] dark:border-[#263047] dark:bg-[#131C2E] dark:text-slate-200"
+                        >
+                          Apify Checklist ({apifyState.pilotReadiness.approvalsCompletedCount}/{apifyState.pilotReadiness.approvalsRequiredCount})
+                        </button>
                         <button
                           type="button"
                           disabled={!canManageEntitlements || apifyVerifyBusy}
@@ -1886,23 +1909,56 @@ export function AdminConsole({
                       </div>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6 tabular-nums">
+                    {/* Persistent Connection & Account Allowance Strip */}
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6 tabular-nums">
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
-                        <p className="text-[10px] text-[#64748B]">Activation Status</p>
+                        <p className="text-[10px] text-[#64748B]">Account Plan</p>
                         <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
-                          {apifyState.readinessLabel}
+                          {apifyState.connectionVerification.planId ?? 'Unverified'}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#64748B]">
+                          Last Verified: {apifyState.connectionVerification.lastVerifiedAt ? new Date(apifyState.connectionVerification.lastVerifiedAt).toLocaleString() : 'Never'}
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
-                        <p className="text-[10px] text-[#64748B]">API Requests / Runs</p>
-                        <p className="mt-0.5 font-display text-sm font-extrabold text-[#0F172A] dark:text-white">
-                          {apifyState.metrics.apiRequests} / {apifyState.metrics.actorRuns}
+                        <p className="text-[10px] text-[#64748B]">Platform Allowance</p>
+                        <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
+                          {apifyState.connectionVerification.remainingAllowanceUsd !== null
+                            ? `$${apifyState.connectionVerification.remainingAllowanceUsd.toFixed(2)} left`
+                            : 'Run $0 Check'}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#64748B]">
+                          {apifyState.connectionVerification.monthlyUsageUsd !== null &&
+                          apifyState.connectionVerification.maxMonthlyUsageUsd !== null
+                            ? `$${apifyState.connectionVerification.monthlyUsageUsd.toFixed(2)} / $${apifyState.connectionVerification.maxMonthlyUsageUsd.toFixed(2)}`
+                            : 'Apify platform limit'}
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
-                        <p className="text-[10px] text-[#64748B]">Results / Failed</p>
+                        <p className="text-[10px] text-[#64748B]">Effective Daily / Monthly</p>
+                        <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
+                          ${apifyState.effectiveLimits.dailyBudgetUsd.toFixed(2)} / ${apifyState.effectiveLimits.monthlyBudgetUsd.toFixed(2)}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#64748B]">
+                          Global cap: ${apifyState.configuredLimits.globalDailyCapUsd}/${apifyState.configuredLimits.globalMonthlyCapUsd}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
+                        <p className="text-[10px] text-[#64748B]">Read-Only Checks ($0)</p>
                         <p className="mt-0.5 font-display text-sm font-extrabold text-[#0F172A] dark:text-white">
-                          {apifyState.metrics.resultsReceived} / {apifyState.metrics.failedRuns}
+                          {apifyState.connectionVerification.readOnlyVerificationCount}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#64748B]">
+                          Latency: {apifyState.connectionVerification.verificationLatencyMs !== null ? `${apifyState.connectionVerification.verificationLatencyMs}ms` : 'N/A'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
+                        <p className="text-[10px] text-[#64748B]">Actor Runs / Results / Failed</p>
+                        <p className="mt-0.5 font-display text-sm font-extrabold text-[#0F172A] dark:text-white">
+                          {apifyState.metrics.actorRuns} / {apifyState.metrics.resultsReceived} / {apifyState.metrics.failedRuns}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#64748B]">
+                          Cache: {apifyState.cachePerformance.hitRatePercent}% ({apifyState.cachePerformance.hits} hits)
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
@@ -1910,39 +1966,38 @@ export function AdminConsole({
                         <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
                           ${apifyState.metrics.estimatedCostUsd.toFixed(4)} / ${apifyState.metrics.confirmedCostUsd.toFixed(4)}
                         </p>
-                      </div>
-                      <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
-                        <p className="text-[10px] text-[#64748B]">Daily / Monthly Caps</p>
-                        <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
-                          ${apifyState.limits.dailyBudgetUsd} / ${apifyState.limits.monthlyBudgetUsd}
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
-                        <p className="text-[10px] text-[#64748B]">Cache Hit Rate</p>
-                        <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
-                          {apifyState.cachePerformance.hitRatePercent}% ({apifyState.cachePerformance.hits} hits)
-                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#64748B]">Not confirmed invoice</p>
                       </div>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-[10px] text-[#64748B]">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-[#64748B]">
                       <span>Credential: {apifyState.maskedCredentialStatus}</span>
                       <span>· Webhook Secret: {apifyState.webhookSecretConfigured ? 'Configured' : 'Not configured'}</span>
-                      <span>· Max Cost/Run: ${apifyState.limits.maxCostPerRunUsd.toFixed(2)}</span>
-                      <span>· Max Results/Run: {apifyState.limits.maxResultsPerRun}</span>
-                      <span>· Connection Check: {apifyState.connectionVerification.note}</span>
+                      <span>· Effective Max/Run: ${apifyState.effectiveLimits.maxCostPerRunUsd.toFixed(2)} ({apifyState.effectiveLimits.bindingRunCostSource})</span>
+                      <span>· Effective Max Results/Run: {apifyState.effectiveLimits.maxResultsPerRun}</span>
+                      <span>· Registered vs Authorized Actors: {apifyState.actorCounts.technicallyRegistered} registered / {apifyState.actorCounts.legallyAuthorized} legally authorized</span>
+                      {apifyState.connectionVerification.lastSuccessfulVerificationAt ? (
+                        <span>· Last OK: {new Date(apifyState.connectionVerification.lastSuccessfulVerificationAt).toLocaleString()}</span>
+                      ) : null}
+                      {apifyState.connectionVerification.lastFailedVerificationAt ? (
+                        <span>· Last Fail: {new Date(apifyState.connectionVerification.lastFailedVerificationAt).toLocaleString()}</span>
+                      ) : null}
                     </div>
 
-                    <div className="mt-3 overflow-x-auto">
+                    <p className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-[11px] text-[#64748B] dark:border-[#263047] dark:bg-[#131C2E] dark:text-[#94A3B8]">
+                      <strong>Budget Precedence Policy:</strong> Effective limits enforce the <em>lowest applicable limit</em> across Global Caps (<code>${apifyState.configuredLimits.globalDailyCapUsd}/day</code>, <code>${apifyState.configuredLimits.globalMonthlyCapUsd}/mo</code>), Provider Apify Caps (<code>${apifyState.configuredLimits.providerDailyBudgetUsd}/day</code>, <code>${apifyState.configuredLimits.providerMonthlyBudgetUsd}/mo</code>, <code>${apifyState.configuredLimits.maxCostPerRunUsd.toFixed(2)}/run</code>, <code>{apifyState.configuredLimits.maxResultsPerRun} results/run</code>), Actor ceilings, Membership quotas, and remaining Apify platform allowance.
+                    </p>
+
+                    <div className="overflow-x-auto">
                       <table className="w-full text-left text-[11px]">
                         <thead className="border-b border-slate-200 text-[10px] uppercase text-[#64748B] dark:border-[#263047]">
                           <tr>
-                            <th className="py-1.5 pr-3">Approved Actor</th>
+                            <th className="py-1.5 pr-3">Actor (Technically Registered)</th>
                             <th className="py-1.5 pr-3">Tier</th>
-                            <th className="py-1.5 pr-3">Est. $/1k</th>
-                            <th className="py-1.5 pr-3">Max Results / Run Cap</th>
+                            <th className="py-1.5 pr-3">Configured Actor Cap</th>
+                            <th className="py-1.5 pr-3">Effective Enforced Cap</th>
                             <th className="py-1.5 pr-3">Runs / Results</th>
-                            <th className="py-1.5">Legal Status</th>
+                            <th className="py-1.5">Legal Authorization</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200/70 dark:divide-[#263047]">
@@ -1957,22 +2012,119 @@ export function AdminConsole({
                                   {actorSpec.tier.replace(/_/g, ' ')}
                                 </td>
                                 <td className="py-1.5 pr-3 font-mono text-[#64748B]">
-                                  ${actorSpec.estimatedUsdPer1000Results.paidTierLow.toFixed(2)}–${actorSpec.estimatedUsdPer1000Results.freeTier.toFixed(2)}
+                                  {actorSpec.hardMaxResults} items / ${actorSpec.hardMaxCostPerRunUsd.toFixed(2)}
                                 </td>
-                                <td className="py-1.5 pr-3 font-mono text-[#64748B]">
-                                  {actorSpec.hardMaxResults} / ${actorSpec.hardMaxCostPerRunUsd.toFixed(2)}
+                                <td className="py-1.5 pr-3 font-mono font-bold text-[#6941EF] dark:text-[#A99AFF]">
+                                  {actorSpec.effectiveMaxResults} items / ${actorSpec.effectiveMaxCostPerRunUsd.toFixed(2)}
                                 </td>
                                 <td className="py-1.5 pr-3 font-mono text-[#64748B]">
                                   {stat?.actorRuns ?? 0} / {stat?.resultsReceived ?? 0}
                                 </td>
                                 <td className="py-1.5 font-mono text-[10px] uppercase text-amber-700 dark:text-amber-300">
-                                  {actorSpec.legalAuthorizationStatus.replace(/_/g, ' ')}
+                                  NOT AUTHORIZED ({actorSpec.legalAuthorizationStatus.replace(/_/g, ' ')})
                                 </td>
                               </tr>
                             );
                           })}
                         </tbody>
                       </table>
+                    </div>
+
+                    {/* Task 4 — Owner-Only Controlled Pilot Interface (Strictly Locked Until Commercial Approval) */}
+                    <div className="rounded-xl border border-amber-300/80 bg-white p-3.5 dark:border-amber-800/60 dark:bg-[#131C2E]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="font-display text-xs font-bold text-[#0F172A] dark:text-white">
+                            Owner-Only Controlled Pilot Console — <code>apify/instagram-profile-scraper</code>
+                          </h4>
+                          <p className="mt-0.5 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                            Max 5 explicitly authorized public handles · Max {apifyState.pilotReadiness.maxResultsPerRun} results/run · Max ${apifyState.pilotReadiness.maxCostPerRunUsd.toFixed(2)}/run · Private accounts refused · Zero fabricated history · Zero media redistribution · No public customer access.
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                          {apifyState.pilotReadiness.allowed ? 'PILOT READY' : 'LOCKED — PENDING COMMERCIAL APPROVAL'}
+                        </span>
+                      </div>
+
+                      {!apifyState.pilotReadiness.allowed ? (
+                        <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-amber-800 dark:text-amber-300">
+                          {apifyState.pilotReadiness.missingGates.map((gateMsg) => (
+                            <li key={gateMsg}>{gateMsg}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <label className="block text-[11px]">
+                          <span className="font-semibold text-[#0F172A] dark:text-white">
+                            Authorized Public Test Handles (comma-separated, max 5)
+                          </span>
+                          <input
+                            type="text"
+                            disabled={!apifyState.pilotReadiness.allowed}
+                            value={pilotHandlesInput}
+                            onChange={(e) => setPilotHandlesInput(e.target.value)}
+                            placeholder="e.g. handle1, handle2 (disabled until commercial sign-off)"
+                            className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-mono text-xs disabled:opacity-60 dark:border-[#263047] dark:bg-[#080D19] dark:text-white"
+                          />
+                        </label>
+                        <div className="flex flex-col justify-end gap-2">
+                          <label className="flex items-start gap-2 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                            <input
+                              type="checkbox"
+                              disabled={!apifyState.pilotReadiness.allowed}
+                              checked={pilotCostConfirmed}
+                              onChange={(e) => setPilotCostConfirmed(e.target.checked)}
+                              className="mt-0.5"
+                            />
+                            <span>
+                              I confirm explicit commercial permission and a maximum proposed cost of{' '}
+                              <strong>${apifyState.pilotReadiness.maxCostPerRunUsd.toFixed(2)}/run</strong> (max{' '}
+                              <strong>{apifyState.pilotReadiness.maxResultsPerRun}</strong> results/run).
+                            </span>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={
+                              !apifyState.pilotReadiness.allowed ||
+                              !pilotCostConfirmed ||
+                              pilotBusy ||
+                              actor.role !== 'super_admin'
+                            }
+                            onClick={async () => {
+                              const handles = pilotHandlesInput
+                                .split(',')
+                                .map((h) => h.trim())
+                                .filter(Boolean)
+                                .slice(0, 5);
+                              if (handles.length === 0) return;
+                              setPilotBusy(true);
+                              try {
+                                const res = await runAction(
+                                  {
+                                    type: 'apify_pilot_run',
+                                    handles,
+                                    maxResults: apifyState.pilotReadiness.maxResultsPerRun,
+                                    maxCostPerRunUsd: apifyState.pilotReadiness.maxCostPerRunUsd,
+                                    costConfirmed: pilotCostConfirmed,
+                                  },
+                                  'Executed controlled Apify pilot run.'
+                                );
+                                if (res.data?.apifyManagement) {
+                                  setApifyState(
+                                    res.data.apifyManagement as ApifyAdminManagementSnapshot
+                                  );
+                                }
+                              } finally {
+                                setPilotBusy(false);
+                              }
+                            }}
+                            className="rounded-xl bg-[#7957FF] px-3 py-1.5 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {pilotBusy ? 'Running Pilot…' : 'Execute Controlled Pilot Run (Disabled)'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ) : null}
@@ -2084,7 +2236,10 @@ export function AdminConsole({
                 ) : null}
 
                 {/* 10-Point Provider Activation Approval Workflow (Stage 49.6) */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-[#263047] dark:bg-[#0F172A]">
+                <div
+                  id="apify-governance-checklist"
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-[#263047] dark:bg-[#0F172A]"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="font-bold text-[#0F172A] dark:text-white">

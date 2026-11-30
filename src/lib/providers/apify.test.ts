@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { defaultApiGateway } from '@/lib/integrations';
+import type { PrismaClient } from '@prisma/client';
+import {
+  defaultApiGateway,
+  PROVIDER_ACTIVATION_CHECKLIST_ITEMS,
+  reconcileApiSpendReservation,
+  recoverExpiredDistributedReservations,
+  reserveDistributedApiBudget,
+} from '@/lib/integrations';
 import { POST as apifyWebhookPost } from '@/app/api/webhooks/apify/route';
+import { POST as adminActionsPost } from '@/app/api/admin/actions/route';
 import {
   APIFY_APPROVED_ACTORS,
   APIFY_PROVIDER_ID,
@@ -33,6 +41,7 @@ describe('Apify Primary Data Provider Adapter — Mocked Contract & Integration 
   const envBackup: Record<string, string | undefined> = {};
   const watchedVars = [
     'PROVIDER_APIFY_ENABLED',
+    'APIFY_CONTROLLED_PILOT_AUTHORIZED',
     'APIFY_API_TOKEN',
     'APIFY_DAILY_BUDGET_USD',
     'APIFY_MONTHLY_BUDGET_USD',
@@ -41,6 +50,8 @@ describe('Apify Primary Data Provider Adapter — Mocked Contract & Integration 
     'APIFY_WEBHOOK_SECRET',
     'APIFY_POLL_INTERVAL_MS',
     'APIFY_MAX_RUN_WAIT_MS',
+    'API_DAILY_COST_CAP_USD',
+    'API_MONTHLY_COST_CAP_USD',
   ];
 
   beforeEach(() => {
@@ -617,5 +628,283 @@ describe('Apify Primary Data Provider Adapter — Mocked Contract & Integration 
     const body2 = await res2.json();
     expect(res2.status).toBe(200);
     expect(body2.deduplicated).toBe(true);
+  });
+
+  it('enforces atomic distributed PostgreSQL budget reservations, idempotency, settlement, refund, expired recovery, and kill switches across instances', async () => {
+    process.env.APIFY_DAILY_BUDGET_USD = '1';
+    process.env.APIFY_MONTHLY_BUDGET_USD = '4';
+
+    // Simulated serialized PostgreSQL transaction harness honoring pg_advisory_xact_lock
+    interface FakeBudgetRow {
+      scope: string;
+      dailyBudgetUsd: number;
+      monthlyBudgetUsd: number;
+      killSwitchActive: boolean;
+    }
+    interface FakeMetricRow {
+      id: string;
+      metricName: string;
+      value: number;
+      unit: string;
+      labels: Record<string, unknown>;
+      recordedAt: Date;
+    }
+
+    const budgets = new Map<string, FakeBudgetRow>();
+    const metrics: FakeMetricRow[] = [];
+    let lockChain: Promise<void> = Promise.resolve();
+
+    const makeFakePrisma = (): PrismaClient =>
+      ({
+        $transaction: async <R>(fn: (tx: unknown) => Promise<R>): Promise<R> => {
+          const prev = lockChain;
+          let release!: () => void;
+          lockChain = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          await prev;
+          try {
+            const tx = {
+              $executeRaw: async () => 1,
+              costBudget: {
+                findUnique: async ({ where }: { where: { scope: string } }) =>
+                  budgets.get(where.scope) ?? null,
+              },
+              operationalMetric: {
+                findMany: async ({
+                  where,
+                }: {
+                  where?: {
+                    metricName?: string;
+                    recordedAt?: { gte?: Date };
+                    labels?: { path?: string[]; equals?: unknown };
+                  };
+                }) =>
+                  metrics.filter((m) => {
+                    if (where?.metricName && m.metricName !== where.metricName) return false;
+                    if (where?.recordedAt?.gte && m.recordedAt < where.recordedAt.gte) return false;
+                    if (where?.labels?.path?.[0]) {
+                      const key = where.labels.path[0];
+                      if (m.labels[key] !== where.labels.equals) return false;
+                    }
+                    return true;
+                  }),
+                create: async ({
+                  data,
+                }: {
+                  data: {
+                    metricName: string;
+                    value: number;
+                    unit?: string;
+                    labels?: Record<string, unknown>;
+                    recordedAt?: Date;
+                  };
+                }) => {
+                  const row: FakeMetricRow = {
+                    id: `m_${metrics.length + 1}`,
+                    metricName: data.metricName,
+                    value: Number(data.value),
+                    unit: data.unit ?? 'usd',
+                    labels: (data.labels ?? {}) as Record<string, unknown>,
+                    recordedAt: data.recordedAt ?? new Date(),
+                  };
+                  metrics.push(row);
+                  return row;
+                },
+              },
+            };
+            return await fn(tx);
+          } finally {
+            release();
+          }
+        },
+      }) as unknown as PrismaClient;
+
+    // Two distinct simulated Vercel serverless instances sharing the same PostgreSQL DB
+    const instanceA = makeFakePrisma();
+    const instanceB = makeFakePrisma();
+
+    // 1. Cross-instance concurrent requests racing against $1.00 Apify daily cap (even while Global cap is $15)
+    const [resA, resB] = await Promise.all([
+      reserveDistributedApiBudget({
+        providerId: APIFY_PROVIDER_ID,
+        estimatedCostUsd: 0.65,
+        idempotencyKey: 'idem-concurrent-a',
+        client: instanceA,
+      }),
+      reserveDistributedApiBudget({
+        providerId: APIFY_PROVIDER_ID,
+        estimatedCostUsd: 0.65,
+        idempotencyKey: 'idem-concurrent-b',
+        client: instanceB,
+      }),
+    ]);
+
+    const allowedList = [resA, resB].filter((r) => r.allowed);
+    const blockedList = [resA, resB].filter((r) => !r.allowed);
+    expect(allowedList).toHaveLength(1);
+    expect(blockedList).toHaveLength(1);
+    expect(allowedList[0]?.providerDailyCapUsd).toBe(1);
+    expect(allowedList[0]?.providerMonthlyCapUsd).toBe(4);
+    expect(blockedList[0]?.reason).toMatch(/apify_public_instagram.*daily budget cap/i);
+
+    // 2. Idempotency protection: retrying the winner's idempotencyKey never double-charges
+    const winner = allowedList[0]!;
+    const winnerIdemKey = resA.allowed ? 'idem-concurrent-a' : 'idem-concurrent-b';
+    const replay = await reserveDistributedApiBudget({
+      providerId: APIFY_PROVIDER_ID,
+      estimatedCostUsd: 0.65,
+      idempotencyKey: winnerIdemKey,
+      client: instanceB,
+    });
+    expect(replay.allowed).toBe(true);
+    expect(replay.deduplicated).toBe(true);
+    expect(replay.reservationId).toBe(winner.reservationId);
+
+    // 3. Settlement & idempotent refund: settle $0.65 reserved -> $0.10 actual (refunds -$0.55)
+    const settled = await reconcileApiSpendReservation({
+      providerId: APIFY_PROVIDER_ID,
+      reservedUsd: 0.65,
+      actualUsd: 0.1,
+      outcome: 'settled',
+      reservationId: winner.reservationId,
+      idempotencyKey: winnerIdemKey,
+      client: instanceA,
+    });
+    expect(settled.recorded).toBe(true);
+    expect(settled.deltaUsd).toBe(-0.55);
+
+    // Second reconciliation on same reservationId is a strict no-op (prevents double-refund)
+    const dupSettle = await reconcileApiSpendReservation({
+      providerId: APIFY_PROVIDER_ID,
+      reservedUsd: 0.65,
+      actualUsd: 0.1,
+      outcome: 'settled',
+      reservationId: winner.reservationId,
+      client: instanceB,
+    });
+    expect(dupSettle.recorded).toBe(false);
+    expect(dupSettle.alreadyReconciled).toBe(true);
+
+    // 4. Expired reservation recovery: crashed instance leaves an un-reconciled reservation with 60ms TTL
+    const leaked = await reserveDistributedApiBudget({
+      providerId: APIFY_PROVIDER_ID,
+      estimatedCostUsd: 0.85,
+      idempotencyKey: 'idem-crashed-instance',
+      reservationTtlMs: 60,
+      client: instanceA,
+    });
+    expect(leaked.allowed).toBe(true);
+    expect(leaked.providerDailySpentUsd).toBeCloseTo(0.95, 4);
+
+    // Before TTL expires, another $0.20 exceeds the $1.00 daily cap
+    const blockedBeforeExpiry = await reserveDistributedApiBudget({
+      providerId: APIFY_PROVIDER_ID,
+      estimatedCostUsd: 0.2,
+      idempotencyKey: 'idem-before-expiry',
+      client: instanceB,
+    });
+    expect(blockedBeforeExpiry.allowed).toBe(false);
+
+    // Wait past TTL -> expired reservation is automatically recovered!
+    await new Promise((r) => setTimeout(r, 90));
+    const recovery = await recoverExpiredDistributedReservations(instanceB);
+    expect(recovery.recoveredCount).toBe(1);
+    expect(recovery.recoveredUsd).toBeCloseTo(0.85, 4);
+
+    // Budget is restored: $0.20 now succeeds cleanly
+    const afterRecovery = await reserveDistributedApiBudget({
+      providerId: APIFY_PROVIDER_ID,
+      estimatedCostUsd: 0.2,
+      idempotencyKey: 'idem-after-recovery',
+      client: instanceB,
+    });
+    expect(afterRecovery.allowed).toBe(true);
+    expect(afterRecovery.providerDailySpentUsd).toBeCloseTo(0.3, 4);
+
+    // 5. Remaining platform allowance ($0.05) overrides higher daily/monthly caps
+    const platformCapped = await reserveDistributedApiBudget({
+      providerId: APIFY_PROVIDER_ID,
+      estimatedCostUsd: 0.1,
+      remainingPlatformAllowanceUsd: 0.05,
+      client: instanceA,
+    });
+    expect(platformCapped.allowed).toBe(false);
+    expect(platformCapped.providerDailyCapUsd).toBe(0.05);
+
+    // 6. Provider & Global emergency shutdown persisted in cost_budgets block all instances
+    budgets.set(`provider:${APIFY_PROVIDER_ID}`, {
+      scope: `provider:${APIFY_PROVIDER_ID}`,
+      dailyBudgetUsd: 1,
+      monthlyBudgetUsd: 4,
+      killSwitchActive: true,
+    });
+    const providerHalted = await reserveDistributedApiBudget({
+      providerId: APIFY_PROVIDER_ID,
+      estimatedCostUsd: 0.01,
+      client: instanceB,
+    });
+    expect(providerHalted.allowed).toBe(false);
+    expect(providerHalted.reason).toMatch(/kill switch/i);
+
+    budgets.delete(`provider:${APIFY_PROVIDER_ID}`);
+    budgets.set('global_api', {
+      scope: 'global_api',
+      dailyBudgetUsd: 15,
+      monthlyBudgetUsd: 200,
+      killSwitchActive: true,
+    });
+    const globalHalted = await reserveDistributedApiBudget({
+      providerId: APIFY_PROVIDER_ID,
+      estimatedCostUsd: 0.01,
+      client: instanceA,
+    });
+    expect(globalHalted.allowed).toBe(false);
+    expect(globalHalted.reason).toMatch(/Global API emergency kill switch/i);
+  });
+
+  it('prevents governance checklist completion alone from bypassing separate owner pilot authorization and blocks unauthenticated pilot API requests with HTTP 401', async () => {
+    process.env.APIFY_API_TOKEN = TEST_FAKE_TOKEN;
+    process.env.PROVIDER_APIFY_ENABLED = 'true';
+    process.env.APIFY_CONTROLLED_PILOT_AUTHORIZED = 'false';
+
+    // Even with ALL 10 governance checks approved AND provider enabled, pilot remains locked!
+    const allTenApproved = Object.fromEntries(
+      PROVIDER_ACTIVATION_CHECKLIST_ITEMS.map((item) => [item.key, true])
+    );
+    const gateWithoutSeparateOwnerAuth = evaluateApifyPilotGate({
+      actorRole: 'super_admin',
+      providerApprovals: allTenApproved,
+      testHandles: ['authorized_test'],
+      costConfirmed: true,
+      proposedMaxResults: 1,
+      proposedMaxCostUsd: 0.1,
+    });
+    expect(gateWithoutSeparateOwnerAuth.allowed).toBe(false);
+    expect(gateWithoutSeparateOwnerAuth.separateOwnerPilotAuthorized).toBe(false);
+    expect(gateWithoutSeparateOwnerAuth.approvalsCompletedCount).toBe(10);
+    expect(
+      gateWithoutSeparateOwnerAuth.missingGates.some((g) =>
+        g.includes('APIFY_CONTROLLED_PILOT_AUTHORIZED')
+      )
+    ).toBe(true);
+
+    // Unauthenticated direct POST to /api/admin/actions apify_pilot_run MUST return 401
+    const unauthReq = new NextRequest('https://instagram1-beta.vercel.app/api/admin/actions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'https://instagram1-beta.vercel.app',
+      },
+      body: JSON.stringify({
+        type: 'apify_pilot_run',
+        handles: ['authorized_test'],
+        maxResults: 1,
+        maxCostPerRunUsd: 0.1,
+        costConfirmed: true,
+      }),
+    });
+    const unauthRes = await adminActionsPost(unauthReq);
+    expect([401, 403]).toContain(unauthRes.status);
   });
 });

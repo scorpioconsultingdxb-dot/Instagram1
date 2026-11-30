@@ -58,6 +58,7 @@ const envSchema = z.object({
   // Apify Primary Public Instagram Data Provider (strictly disabled until legal & owner approval)
   APIFY_API_TOKEN: z.string().optional().or(z.literal('')),
   PROVIDER_APIFY_ENABLED: z.string().optional().default('false'),
+  APIFY_CONTROLLED_PILOT_AUTHORIZED: z.string().optional().default('false'),
   APIFY_DAILY_BUDGET_USD: z.coerce.number().min(0).default(5),
   APIFY_MONTHLY_BUDGET_USD: z.coerce.number().min(0).default(100),
   APIFY_MAX_COST_PER_RUN_USD: z.coerce.number().min(0.01).max(25).default(0.5),
@@ -130,6 +131,7 @@ export function getEnv(): AppEnv {
     PROVIDER_RESEND_ENABLED: process.env.PROVIDER_RESEND_ENABLED ?? 'false',
     APIFY_API_TOKEN: process.env.APIFY_API_TOKEN || '',
     PROVIDER_APIFY_ENABLED: process.env.PROVIDER_APIFY_ENABLED ?? 'false',
+    APIFY_CONTROLLED_PILOT_AUTHORIZED: process.env.APIFY_CONTROLLED_PILOT_AUTHORIZED ?? 'false',
     APIFY_DAILY_BUDGET_USD: process.env.APIFY_DAILY_BUDGET_USD || 5,
     APIFY_MONTHLY_BUDGET_USD: process.env.APIFY_MONTHLY_BUDGET_USD || 100,
     APIFY_MAX_COST_PER_RUN_USD: process.env.APIFY_MAX_COST_PER_RUN_USD || 0.5,

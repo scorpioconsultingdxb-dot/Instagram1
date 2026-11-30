@@ -766,6 +766,20 @@ async function handleAdminActionPost(request: NextRequest) {
       proposedMaxCostUsd: action.maxCostPerRunUsd,
     });
     if (!gate.allowed) {
+      await persistAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        action: 'admin.apify_pilot.blocked',
+        targetType: 'integration_provider',
+        targetId: 'apify/instagram-profile-scraper',
+        diff: {
+          handleCount: action.handles.length,
+          maxResults: action.maxResults,
+          maxCostPerRunUsd: action.maxCostPerRunUsd,
+          missingGates: gate.missingGates,
+          separateOwnerPilotAuthorized: gate.separateOwnerPilotAuthorized,
+        },
+      }).catch(() => undefined);
       return NextResponse.json(
         {
           ok: false,

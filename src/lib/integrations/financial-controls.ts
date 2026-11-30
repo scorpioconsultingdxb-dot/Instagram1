@@ -107,20 +107,71 @@ export function evaluateBudgetUtilization(
  * Reconciles an earlier atomic spend reservation after an upstream request completes
  * or fails (e.g., settling actual cost vs. estimated cost, or refunding a failed call's
  * reserved estimate by writing a negative reconciliation adjustment in `operational_metrics`).
+ * When `reservationId` is provided, reconciliation is idempotent under PostgreSQL advisory lock
+ * so a reservation can never be settled or refunded twice across serverless retries.
  */
 export async function reconcileApiSpendReservation(params: {
   providerId: IntegrationProviderId;
   reservedUsd: number;
   actualUsd: number;
   outcome: 'settled' | 'failed_refunded' | 'expired_recovered';
+  reservationId?: string;
+  idempotencyKey?: string;
   client?: PrismaClient;
-}): Promise<{ deltaUsd: number; recorded: boolean }> {
+}): Promise<{ deltaUsd: number; recorded: boolean; alreadyReconciled?: boolean }> {
   const deltaMicro = toMicroUsd(params.actualUsd) - toMicroUsd(params.reservedUsd);
   const deltaUsd = fromMicroUsd(deltaMicro);
-  if (deltaMicro === 0 || (!isDatabaseConfigured() && !params.client)) {
+  if (!isDatabaseConfigured() && !params.client) {
     return { deltaUsd, recorded: false };
   }
   const db = params.client ?? getPrismaClient();
+
+  if (params.reservationId) {
+    return db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('viewora:distributed_api_budget'))`;
+      const existing = await tx.operationalMetric.findMany({
+        where: {
+          metricName: 'api_spend_usd',
+          labels: {
+            path: ['reservationId'],
+            equals: params.reservationId,
+          },
+        },
+        select: { id: true, labels: true },
+      });
+
+      const alreadyReconciled = existing.some((row) => {
+        const l = row.labels as Record<string, unknown> | null;
+        return typeof l?.reconciliation === 'string';
+      });
+      if (alreadyReconciled) {
+        return { deltaUsd: 0, recorded: false, alreadyReconciled: true };
+      }
+
+      // Always record a reconciliation marker when reservationId is tracked (even if delta === 0)
+      // so expired-reservation recovery knows this reservation was cleanly settled!
+      await tx.operationalMetric.create({
+        data: {
+          metricName: 'api_spend_usd',
+          value: deltaUsd,
+          unit: 'usd',
+          labels: {
+            providerId: params.providerId,
+            reservationId: params.reservationId,
+            ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+            reconciliation: params.outcome,
+            settledAt: new Date().toISOString(),
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+      return { deltaUsd, recorded: true, alreadyReconciled: false };
+    });
+  }
+
+  if (deltaMicro === 0) {
+    return { deltaUsd, recorded: false };
+  }
+
   await db.operationalMetric.create({
     data: {
       metricName: 'api_spend_usd',

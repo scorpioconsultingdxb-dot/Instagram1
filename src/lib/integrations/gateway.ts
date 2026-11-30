@@ -6,6 +6,7 @@ import {
   recordPersistentApiUsageLog,
   reserveDistributedApiBudget,
 } from './distributed-store';
+import { reconcileApiSpendReservation } from './financial-controls';
 import type {
   ApiCostControlSummary,
   ApiLogOutcome,
@@ -39,6 +40,11 @@ export interface GatewayFetchRequest<T> {
   cacheTtlSeconds?: number;
   policyOverride?: Partial<ProviderPolicyConfig>;
   estimatedCostUsd?: number;
+  idempotencyKey?: string;
+  providerDailyCapUsd?: number;
+  providerMonthlyCapUsd?: number;
+  remainingPlatformAllowanceUsd?: number | null;
+  reservationTtlMs?: number;
   schema?: ZodType<T>;
   /** Set true in isolated unit tests that should skip live PostgreSQL coordination. */
   bypassDistributedStore?: boolean;
@@ -326,12 +332,82 @@ export class ExternalApiGateway {
       };
     }
 
-    // 2b. Durable PostgreSQL multi-instance kill-switch & atomic spend reservation
+    // 3. Server-side TTL cache lookup BEFORE reserving PostgreSQL spend (cache hits spend $0)
+    const fullCacheKey = req.cacheKey ? `${req.providerId}:${req.cacheKey}` : null;
+    if (fullCacheKey && ttlSeconds > 0) {
+      const hit = this.getCached<T>(fullCacheKey);
+      if (hit) {
+        usageRec.cacheHits += 1;
+        this.pushLog({
+          providerId: req.providerId,
+          operation: req.operation,
+          outcome: 'cache_hit',
+          httpStatus: 200,
+          latencyMs: Date.now() - startedAt,
+          attempts: 0,
+          estimatedCostUsd: 0,
+          message: 'Served fresh cached response within configured TTL.',
+        });
+        return {
+          ok: true,
+          data: hit.value,
+          fromCache: true,
+          fetchedAt: hit.fetchedAt,
+          ttlSeconds: hit.ttlSeconds,
+          outcome: 'cache_hit',
+          httpStatus: 200,
+          latencyMs: Date.now() - startedAt,
+          attempts: 0,
+        };
+      }
+    }
+
+    // 3b. Durable PostgreSQL multi-instance kill-switch & atomic spend reservation (FAIL-CLOSED on paid calls)
+    let distributedReservationId: string | undefined;
+    let distributedReservationDeduplicated = false;
     if (!req.bypassDistributedStore && isDatabaseConfigured()) {
-      const reservation = await reserveDistributedApiBudget({
-        providerId: req.providerId,
-        estimatedCostUsd: estimatedCallCost,
-      }).catch(() => null);
+      let reservation;
+      try {
+        reservation = await reserveDistributedApiBudget({
+          providerId: req.providerId,
+          estimatedCostUsd: estimatedCallCost,
+          idempotencyKey: req.idempotencyKey,
+          providerDailyCapUsd: req.providerDailyCapUsd,
+          providerMonthlyCapUsd: req.providerMonthlyCapUsd,
+          remainingPlatformAllowanceUsd: req.remainingPlatformAllowanceUsd,
+          reservationTtlMs: req.reservationTtlMs,
+        });
+      } catch {
+        if (estimatedCallCost > 0) {
+          const reason =
+            'Distributed PostgreSQL budget reservation unavailable; paid provider call blocked fail-closed.';
+          usageRec.errors += 1;
+          this.pushLog({
+            providerId: req.providerId,
+            operation: req.operation,
+            outcome: 'http_error',
+            httpStatus: 503,
+            latencyMs: Date.now() - startedAt,
+            attempts: 0,
+            estimatedCostUsd: 0,
+            message: reason,
+          });
+          return {
+            ok: false,
+            data: null,
+            fromCache: false,
+            fetchedAt: nowIso,
+            ttlSeconds: 0,
+            outcome: 'http_error',
+            httpStatus: 503,
+            latencyMs: Date.now() - startedAt,
+            attempts: 0,
+            error: reason,
+          };
+        }
+        reservation = null;
+      }
+
       if (reservation && !reservation.allowed) {
         const isKillSwitch = /kill switch/i.test(reservation.reason ?? '');
         const outcome: ApiLogOutcome = isKillSwitch ? 'disabled' : 'budget_exceeded';
@@ -365,41 +441,39 @@ export class ExternalApiGateway {
           error: reason,
         };
       }
-    }
 
-    // 3. Server-side TTL cache lookup
-    const fullCacheKey = req.cacheKey ? `${req.providerId}:${req.cacheKey}` : null;
-    if (fullCacheKey && ttlSeconds > 0) {
-      const hit = this.getCached<T>(fullCacheKey);
-      if (hit) {
-        usageRec.cacheHits += 1;
-        this.pushLog({
-          providerId: req.providerId,
-          operation: req.operation,
-          outcome: 'cache_hit',
-          httpStatus: 200,
-          latencyMs: Date.now() - startedAt,
-          attempts: 0,
-          estimatedCostUsd: 0,
-          message: 'Served fresh cached response within configured TTL.',
-        });
-        return {
-          ok: true,
-          data: hit.value,
-          fromCache: true,
-          fetchedAt: hit.fetchedAt,
-          ttlSeconds: hit.ttlSeconds,
-          outcome: 'cache_hit',
-          httpStatus: 200,
-          latencyMs: Date.now() - startedAt,
-          attempts: 0,
-        };
+      if (reservation?.reservationId) {
+        distributedReservationId = reservation.reservationId;
+        distributedReservationDeduplicated = Boolean(reservation.deduplicated);
       }
     }
+
+    const reconcileDistributedReservation = async (
+      actualUsd: number,
+      outcome: 'settled' | 'failed_refunded'
+    ) => {
+      if (
+        !distributedReservationId ||
+        distributedReservationDeduplicated ||
+        req.bypassDistributedStore ||
+        !isDatabaseConfigured()
+      ) {
+        return;
+      }
+      await reconcileApiSpendReservation({
+        providerId: req.providerId,
+        reservedUsd: estimatedCallCost,
+        actualUsd,
+        outcome,
+        reservationId: distributedReservationId,
+        idempotencyKey: req.idempotencyKey,
+      }).catch(() => undefined);
+    };
 
     // 4. Circuit breaker check
     const circuitState = this.getCircuitState(req.providerId);
     if (circuitState === 'open') {
+      await reconcileDistributedReservation(0, 'failed_refunded');
       usageRec.circuitBlocked += 1;
       const reason = `Circuit breaker OPEN for "${req.providerId}"; cooling down before half-open probe.`;
       this.pushLog({
@@ -428,6 +502,7 @@ export class ExternalApiGateway {
 
     // 5. Per-provider rate limit check
     if (!this.consumeRateLimit(req.providerId, policy.maxRequestsPerMinute)) {
+      await reconcileDistributedReservation(0, 'failed_refunded');
       usageRec.rateLimited += 1;
       const reason = `Provider rate limit reached (${policy.maxRequestsPerMinute} req/min) for "${req.providerId}".`;
       this.pushLog({
@@ -461,6 +536,7 @@ export class ExternalApiGateway {
       let lastStatus: number | null = null;
       let lastOutcome: ApiLogOutcome = 'http_error';
       let lastMessage = 'Upstream provider request failed.';
+      let lastActualFailureCostUsd = 0;
 
       usageRec.totalCalls += 1;
 
@@ -481,6 +557,7 @@ export class ExternalApiGateway {
               if (!parsed.success) {
                 lastOutcome = 'validation_error';
                 lastMessage = 'Upstream payload failed strict schema validation.';
+                lastActualFailureCostUsd = res.actualCostUsd ?? 0;
                 usageRec.errors += 1;
                 this.recordCircuitFailure(
                   req.providerId,
@@ -496,6 +573,7 @@ export class ExternalApiGateway {
 
             const latencyMs = Date.now() - startedAt;
             const actualCost = res.actualCostUsd ?? estimatedCallCost;
+            await reconcileDistributedReservation(actualCost, 'settled');
             usageRec.successes += 1;
             usageRec.totalLatencyMs += latencyMs;
             usageRec.avgLatencyMs = Math.round(usageRec.totalLatencyMs / Math.max(1, usageRec.totalCalls));
@@ -548,6 +626,9 @@ export class ExternalApiGateway {
 
           lastOutcome = 'http_error';
           lastMessage = res.errorMessage || `Upstream HTTP ${res.status}`;
+          if (typeof res.actualCostUsd === 'number' && Number.isFinite(res.actualCostUsd)) {
+            lastActualFailureCostUsd = res.actualCostUsd;
+          }
           if (!isRetryableStatus(res.status) || attempt >= maxAttempts) {
             break;
           }
@@ -569,6 +650,8 @@ export class ExternalApiGateway {
         const backoffMs = policy.retryBaseDelayMs * Math.pow(2, attempt - 1);
         await sleep(backoffMs);
       }
+
+      await reconcileDistributedReservation(lastActualFailureCostUsd, 'failed_refunded');
 
       const latencyMs = Date.now() - startedAt;
       usageRec.errors += 1;

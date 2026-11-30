@@ -8,7 +8,6 @@ import {
   isProviderEffectivelyEnabled,
   PROVIDER_ACTIVATION_CHECKLIST_ITEMS,
   readBoundedResponseJson,
-  reconcileApiSpendReservation,
   redactSecretsAndPii,
   validateOutboundProviderUrl,
 } from '@/lib/integrations';
@@ -362,6 +361,7 @@ export interface ApifyPilotGateResult {
   missingGates: string[];
   approvalsCompletedCount: number;
   approvalsRequiredCount: number;
+  separateOwnerPilotAuthorized: boolean;
 }
 
 export interface ApifyAdminManagementSnapshot {
@@ -1031,6 +1031,7 @@ export function evaluateApifyPilotGate(options?: {
   proposedMaxResults?: number;
   proposedMaxCostUsd?: number;
 }): ApifyPilotGateResult {
+  const env = getEnv();
   const cred = checkProviderCredentials(APIFY_PROVIDER_ID);
   const gatewaySnap = defaultApiGateway.getIntegrationCenterSnapshot();
   const killSwitched =
@@ -1043,6 +1044,8 @@ export function evaluateApifyPilotGate(options?: {
   const approvals = options?.providerApprovals ?? {};
   const requiredKeys = PROVIDER_ACTIVATION_CHECKLIST_ITEMS.map((i) => i.key);
   const approvalsCompletedCount = requiredKeys.filter((k) => Boolean(approvals[k])).length;
+  const separateOwnerPilotAuthorized =
+    env.APIFY_CONTROLLED_PILOT_AUTHORIZED.trim().toLowerCase() === 'true';
 
   const missingGates: string[] = [];
   if (options?.actorRole && options.actorRole !== 'super_admin') {
@@ -1050,6 +1053,11 @@ export function evaluateApifyPilotGate(options?: {
   }
   if (!cred.flagEnabled) {
     missingGates.push('PROVIDER_APIFY_ENABLED is false (provider remains disabled).');
+  }
+  if (!separateOwnerPilotAuthorized) {
+    missingGates.push(
+      'Separate owner pilot authorization (APIFY_CONTROLLED_PILOT_AUTHORIZED=true) has not been granted. Completing the governance checklist alone cannot unlock pilot execution.'
+    );
   }
   if (!cred.credentialsConfigured) {
     missingGates.push('APIFY_API_TOKEN server secret is not configured.');
@@ -1089,6 +1097,7 @@ export function evaluateApifyPilotGate(options?: {
     missingGates,
     approvalsCompletedCount,
     approvalsRequiredCount: requiredKeys.length,
+    separateOwnerPilotAuthorized,
   };
 }
 
@@ -1320,8 +1329,9 @@ export async function executeApprovedApifyActorRun<T>(
     };
   }
 
-  // Synchronously reserve estimated cost in-flight BEFORE awaiting async I/O
-  // so concurrent requests cannot race past daily/monthly/platform budget ceilings.
+  // Secondary process-local fast-path reservation BEFORE awaiting async I/O.
+  // Primary durable multi-instance protection is enforced atomically in PostgreSQL
+  // via `reserveDistributedApiBudget()` (`pg_advisory_xact_lock`) inside `defaultApiGateway.execute()`.
   const reservedInFlight = cachedHit ? 0 : estimatedCostUsd;
   if (reservedInFlight > 0) {
     metrics.inFlightReservedUsd = Number((metrics.inFlightReservedUsd + reservedInFlight).toFixed(6));
@@ -1339,6 +1349,11 @@ export async function executeApprovedApifyActorRun<T>(
       cacheKey,
       cacheTtlSeconds: req.cacheTtlSeconds ?? 1800,
       estimatedCostUsd,
+      idempotencyKey,
+      providerDailyCapUsd: effectiveLimits.dailyBudgetUsd,
+      providerMonthlyCapUsd: effectiveLimits.monthlyBudgetUsd,
+      remainingPlatformAllowanceUsd: effectiveLimits.remainingPlatformAllowanceUsd,
+      reservationTtlMs: Math.max(30_000, env.APIFY_MAX_RUN_WAIT_MS + 30_000),
     schema: req.schema,
     bypassDistributedStore: req.bypassDistributedStore,
     policyOverride: {
@@ -1469,17 +1484,10 @@ export async function executeApprovedApifyActorRun<T>(
         const confirmedFailCost =
           typeof runData.usageTotalUsd === 'number' ? runData.usageTotalUsd : 0;
         capturedConfirmedCostUsd = confirmedFailCost;
-        if (!req.bypassDistributedStore) {
-          void reconcileApiSpendReservation({
-            providerId: APIFY_PROVIDER_ID,
-            reservedUsd: estimatedCostUsd,
-            actualUsd: confirmedFailCost,
-            outcome: 'failed_refunded',
-          }).catch(() => undefined);
-        }
         return {
           ok: false,
           status: runData.status === 'TIMED-OUT' ? 504 : 502,
+          actualCostUsd: confirmedFailCost,
           errorMessage: `Apify Actor run terminated with status ${runData.status}.`,
         };
       }
@@ -1561,15 +1569,6 @@ export async function executeApprovedApifyActorRun<T>(
         metrics.monthlyConfirmedSpentUsd = Number(
           (metrics.monthlyConfirmedSpentUsd + confirmedCost).toFixed(6)
         );
-      }
-
-      if (!req.bypassDistributedStore) {
-        void reconcileApiSpendReservation({
-          providerId: APIFY_PROVIDER_ID,
-          reservedUsd: estimatedCostUsd,
-          actualUsd: settledCost,
-          outcome: 'settled',
-        }).catch(() => undefined);
       }
 
       return {

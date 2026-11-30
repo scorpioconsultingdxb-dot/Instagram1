@@ -777,6 +777,7 @@ async function handleAdminActionPost(request: NextRequest) {
         configuredModel: connection.configuredModel,
         modelDisplayName: connection.modelDisplayName,
         modelAccessible: connection.modelAccessible,
+        availableModelCount: connection.availableModels.length,
         inputTokenLimit: connection.inputTokenLimit,
         outputTokenLimit: connection.outputTokenLimit,
         verificationLatencyMs: connection.verificationLatencyMs,

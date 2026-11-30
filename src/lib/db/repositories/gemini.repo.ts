@@ -5,6 +5,15 @@ import { redactSecretsAndPii } from '@/lib/integrations/credentials';
 
 export const GEMINI_CONNECTION_SETTING_KEY = 'gemini_connection_verification_v1';
 
+export interface GeminiVerificationHistoryEntry {
+  checkedAt: string;
+  status: 'verified' | 'failed';
+  latencyMs: number;
+  configuredModel: string;
+  availableModelCount: number;
+  note: string;
+}
+
 /**
  * Strictly sanitized, non-secret Google Gemini read-only connection verification record
  * persisted in PostgreSQL `public.system_settings`.
@@ -25,6 +34,8 @@ export interface PersistedGeminiConnectionRecord {
   inputTokenLimit: number | null;
   outputTokenLimit: number | null;
   supportedGenerationMethods: string[];
+  availableModels: string[];
+  verificationHistory: GeminiVerificationHistoryEntry[];
   contentGenerationsStarted: 0;
   note: string;
   storageBackend: 'postgresql' | 'process_local';
@@ -51,10 +62,40 @@ export function createDefaultPersistedGeminiConnection(
     inputTokenLimit: null,
     outputTokenLimit: null,
     supportedGenerationMethods: [],
+    availableModels: [],
+    verificationHistory: [],
     contentGenerationsStarted: 0,
     note: 'Read-only Gemini model metadata verification ($0, zero AI generation) has not been executed yet.',
     storageBackend,
   };
+}
+
+function sanitizeHistory(raw: unknown): GeminiVerificationHistoryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: GeminiVerificationHistoryEntry[] = [];
+  for (const item of raw.slice(0, 10)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.checkedAt !== 'string') continue;
+    entries.push({
+      checkedAt: obj.checkedAt.slice(0, 40),
+      status: obj.status === 'verified' ? 'verified' : 'failed',
+      latencyMs:
+        typeof obj.latencyMs === 'number' && Number.isFinite(obj.latencyMs)
+          ? Math.max(0, Math.round(obj.latencyMs))
+          : 0,
+      configuredModel:
+        typeof obj.configuredModel === 'string'
+          ? obj.configuredModel.trim().slice(0, 80)
+          : 'unknown',
+      availableModelCount:
+        typeof obj.availableModelCount === 'number' && Number.isFinite(obj.availableModelCount)
+          ? Math.max(0, Math.round(obj.availableModelCount))
+          : 0,
+      note: redactSecretsAndPii(typeof obj.note === 'string' ? obj.note : ''),
+    });
+  }
+  return entries;
 }
 
 function sanitizeRecord(
@@ -72,6 +113,12 @@ function sanitizeRecord(
         .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
         .map((m) => m.trim().slice(0, 48))
         .slice(0, 12)
+    : [];
+  const availableModels = Array.isArray(raw.availableModels)
+    ? raw.availableModels
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+        .map((m) => m.trim().replace(/^models\//i, '').slice(0, 80))
+        .slice(0, 24)
     : [];
 
   return {
@@ -108,6 +155,8 @@ function sanitizeRecord(
         ? Math.max(0, Math.round(raw.outputTokenLimit))
         : null,
     supportedGenerationMethods: methods,
+    availableModels,
+    verificationHistory: sanitizeHistory(raw.verificationHistory),
     contentGenerationsStarted: 0,
     note: redactSecretsAndPii(typeof raw.note === 'string' ? raw.note : base.note),
     storageBackend: backend,
@@ -116,7 +165,7 @@ function sanitizeRecord(
 
 /**
  * Loads the persisted Gemini connection verification state from PostgreSQL
- * `public.system_settings` so verification status survives serverless cold starts.
+ * `public.system_settings` so verification status and history survive serverless cold starts.
  */
 export async function loadPersistedGeminiConnection(
   configuredModel?: string,

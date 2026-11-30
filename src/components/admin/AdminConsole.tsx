@@ -2142,7 +2142,7 @@ export function AdminConsole({
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm font-extrabold text-[#0F172A] dark:text-white">
-                            Google Gemini AI — Model Metadata &amp; Budget Control Panel
+                            Google Gemini AI — Management &amp; Budget Control Panel
                           </h3>
                           <span
                             className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
@@ -2176,9 +2176,17 @@ export function AdminConsole({
                         <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                           Activation Flag: <code>{geminiState.activationFlagEnvVar}=</code>
                           <strong>{String(geminiState.flagEnabled)}</strong> · API Key:{' '}
-                          <code>{geminiState.maskedCredentialStatus}</code> · Configured Model:{' '}
-                          <code>{geminiState.configuredModel}</code> (Recommended:{' '}
-                          <code>{geminiState.recommendedLowCostModel}</code>)
+                          <code>{geminiState.maskedCredentialStatus}</code> · Selected Model:{' '}
+                          <code>{geminiState.configuredModel}</code>{' '}
+                          {geminiState.configuredModelAllowed ? (
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                              (Approved Low-Cost Tier)
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-rose-700 dark:text-rose-300">
+                              (Blocked — Outside Low-Cost Allowlist)
+                            </span>
+                          )}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -2200,8 +2208,33 @@ export function AdminConsole({
                           }}
                           className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0F172A] hover:border-[#7957FF] dark:border-[#263047] dark:bg-[#131C2E] dark:text-slate-200"
                         >
-                          Gemini Checklist ({geminiState.approvalsCompletedCount}/
+                          Privacy &amp; Readiness Checklist ({geminiState.approvalsCompletedCount}/
                           {geminiState.approvalsRequiredCount})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canManageEntitlements || killSwitchBusy}
+                          onClick={() =>
+                            setKillSwitchConfirm({
+                              scope: 'gemini_ai',
+                              label: 'Google Gemini AI',
+                              nextActive: !(
+                                providerKillSwitches['gemini_ai'] ||
+                                geminiState.emergencyKillSwitchActive
+                              ),
+                            })
+                          }
+                          className={`rounded-xl border px-3 py-1.5 text-[11px] font-bold ${
+                            providerKillSwitches['gemini_ai'] ||
+                            geminiState.emergencyKillSwitchActive
+                              ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+                              : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+                          }`}
+                        >
+                          {providerKillSwitches['gemini_ai'] ||
+                          geminiState.emergencyKillSwitchActive
+                            ? 'Release Gemini Emergency Halt'
+                            : 'Emergency Disable Gemini'}
                         </button>
                         <button
                           type="button"
@@ -2211,7 +2244,7 @@ export function AdminConsole({
                             try {
                               const res = await runAction(
                                 { type: 'verify_gemini_connection' },
-                                'Verified Google Gemini read-only model metadata ($0, zero AI generation).'
+                                'Verified Google Gemini read-only connection & available models ($0, zero AI generation).'
                               );
                               if (res.data?.geminiManagement) {
                                 setGeminiState(
@@ -2226,15 +2259,15 @@ export function AdminConsole({
                         >
                           {geminiVerifyBusy
                             ? 'Verifying ($0)…'
-                            : 'Verify Read-Only Model Metadata ($0)'}
+                            : 'Verify Read-Only Connection ($0)'}
                         </button>
                       </div>
                     </div>
 
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-[#263047] dark:bg-[#0D1322]">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
-                          Model Metadata ($0)
+                          Selected Model Metadata ($0)
                         </p>
                         <p className="mt-1 font-mono text-sm font-bold text-[#0F172A] dark:text-white">
                           {geminiState.connectionVerification.modelDisplayName ??
@@ -2242,37 +2275,74 @@ export function AdminConsole({
                         </p>
                         <p className="mt-0.5 text-[10px] text-[#64748B]">
                           {geminiState.connectionVerification.inputTokenLimit !== null
-                            ? `In: ${geminiState.connectionVerification.inputTokenLimit.toLocaleString()} · Out: ${(
+                            ? `Context: ${geminiState.connectionVerification.inputTokenLimit.toLocaleString()} in · ${(
                                 geminiState.connectionVerification.outputTokenLimit ?? 0
-                              ).toLocaleString()} tok`
-                            : 'Click Verify Read-Only ($0) to fetch token limits'}
+                              ).toLocaleString()} out`
+                            : 'Click Verify Read-Only ($0) to fetch model limits'}
                         </p>
                       </div>
 
                       <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-[#263047] dark:bg-[#0D1322]">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
-                          Effective AI Daily / Monthly Caps
-                        </p>
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+                            Daily / Monthly AI Caps
+                          </p>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {geminiState.budgetUtilization.daily.alertLevel.replace('_', ' ')} /{' '}
+                            {geminiState.budgetUtilization.monthly.alertLevel.replace('_', ' ')}
+                          </span>
+                        </div>
                         <p className="mt-1 font-mono text-sm font-bold text-[#0F172A] dark:text-white">
                           ${geminiState.effectiveLimits.dailyBudgetUsd.toFixed(2)}/d · $
                           {geminiState.effectiveLimits.monthlyBudgetUsd.toFixed(2)}/mo
                         </p>
                         <p className="mt-0.5 text-[10px] text-[#64748B]">
-                          Global cap: ${geminiState.configuredLimits.globalDailyBudgetUsd}/d · $
-                          {geminiState.configuredLimits.globalMonthlyBudgetUsd}/mo (lowest applies)
+                          Alerts at 50/75/90/100% · Global cap: $
+                          {geminiState.configuredLimits.globalDailyBudgetUsd}/d · $
+                          {geminiState.configuredLimits.globalMonthlyBudgetUsd}/mo
                         </p>
                       </div>
 
                       <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-[#263047] dark:bg-[#0D1322]">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
-                          Read-Only Checks vs. Live Generations
+                          Estimated vs. Confirmed Expenditure
                         </p>
                         <p className="mt-1 font-mono text-sm font-bold text-[#0F172A] dark:text-white">
-                          {geminiState.connectionVerification.readOnlyVerificationCount} checks ($0)
-                          · {geminiState.metrics.liveGenerations} gen
+                          Est: ${geminiState.metrics.dailyEstimatedSpentUsd.toFixed(4)}/d · $
+                          {geminiState.metrics.monthlyEstimatedSpentUsd.toFixed(4)}/mo
                         </p>
                         <p className="mt-0.5 text-[10px] text-[#64748B]">
-                          Last check:{' '}
+                          Confirmed Invoice: <strong>Not available via REST</strong> (verify in AI
+                          Studio / Cloud Billing)
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-[#263047] dark:bg-[#0D1322]">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+                          Token Usage (Input / Output)
+                        </p>
+                        <p className="mt-1 font-mono text-sm font-bold text-[#0F172A] dark:text-white">
+                          {geminiState.metrics.totalInputTokens.toLocaleString()} in ·{' '}
+                          {geminiState.metrics.totalOutputTokens.toLocaleString()} out
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#64748B]">
+                          Live generations: {geminiState.metrics.liveGenerations} · Read-only checks
+                          consume 0 tokens
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-[#263047] dark:bg-[#0D1322]">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+                          Requests / Success / Failure
+                        </p>
+                        <p className="mt-1 font-mono text-sm font-bold text-[#0F172A] dark:text-white">
+                          {geminiState.metrics.liveRequests} req ·{' '}
+                          {geminiState.metrics.succeededRequests} ok ·{' '}
+                          {geminiState.metrics.failedRequests} fail
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#64748B]">
+                          Read-only checks ($0):{' '}
+                          {geminiState.connectionVerification.readOnlyVerificationCount} · Last:{' '}
                           {geminiState.connectionVerification.lastVerifiedAt
                             ? `${new Date(
                                 geminiState.connectionVerification.lastVerifiedAt
@@ -2291,10 +2361,72 @@ export function AdminConsole({
                           Free 0 · Starter 3 · Prem 15 · Pro 50 · Agency 150
                         </p>
                         <p className="mt-0.5 text-[10px] text-[#64748B]">
-                          Deterministic template fallback active while disabled
+                          No auto paid-model upgrade · Deterministic template fallback active
                         </p>
                       </div>
                     </div>
+
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-[#263047] dark:bg-[#0D1322]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-[#64748B]">
+                          Available Gemini Models ({geminiState.connectionVerification.availableModels.length}) &amp; Approved Low-Cost Allowlist
+                        </p>
+                        <span className="font-mono text-[10px] text-[#64748B]">
+                          Approved: {geminiState.approvedLowCostModels.join(', ')}
+                        </span>
+                      </div>
+                      {geminiState.connectionVerification.availableModels.length > 0 ? (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {geminiState.connectionVerification.availableModels.map((modelId) => (
+                            <span
+                              key={modelId}
+                              className={`rounded-md px-2 py-0.5 font-mono text-[10px] ${
+                                modelId === geminiState.configuredModel
+                                  ? 'bg-[#7957FF] font-bold text-white'
+                                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {modelId}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-[11px] text-[#64748B]">
+                          Click <strong>Verify Read-Only Connection ($0)</strong> to inspect live
+                          available models on your key without generating AI content.
+                        </p>
+                      )}
+                      <p className="mt-1.5 text-[10px] text-[#64748B]">
+                        {geminiState.noAutoUpgradePolicy}
+                      </p>
+                    </div>
+
+                    {geminiState.connectionVerification.verificationHistory.length > 0 ? (
+                      <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-[#263047] dark:bg-[#0D1322]">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-[#64748B]">
+                          Persistent PostgreSQL Verification History (Last{' '}
+                          {geminiState.connectionVerification.verificationHistory.length})
+                        </p>
+                        <div className="mt-1.5 space-y-1 font-mono text-[10px]">
+                          {geminiState.connectionVerification.verificationHistory
+                            .slice(0, 5)
+                            .map((h, idx) => (
+                              <div
+                                key={`${h.checkedAt}-${idx}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 dark:bg-[#131C2E]"
+                              >
+                                <span>
+                                  [{h.status.toUpperCase()}] {h.configuredModel} (
+                                  {h.availableModelCount} models · {h.latencyMs}ms)
+                                </span>
+                                <span className="text-[#64748B]">
+                                  {new Date(h.checkedAt).toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="mt-3 rounded-xl border border-amber-300/80 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
                       <strong>Free-Tier Privacy Restriction:</strong>{' '}

@@ -2,48 +2,35 @@
 
 **Date:** 30 November 2026  
 **Live Production URL:** https://instagram1-beta.vercel.app  
-**Active Deployment:** `dpl_AN9q4XjzSs2v7vyWB9XRfKAV8REr` (`READY`)  
-**Hosted Database:** Neon PostgreSQL `18.7 (3190d2f)` via restricted `viewora_app` runtime role (`DATABASE_ADMIN_URL` absent from runtime)  
-**Test & Security Baseline:** `26/26` test suites, **138/138 tests passing**, `323` production pages/routes, `0` npm vulnerabilities (all & prod), `$0.00` total API spend recorded.
+**Active Deployment:** `dpl_z7N1tq7AZKrfDJFLuZ6mCzvEsFzs` (`READY`)  
+**Hosted Database:** Neon PostgreSQL `18.7 (3190d2f)` via restricted `viewora_app` runtime role (`users: 1`, `superAdmins: 1`, `DATABASE_ADMIN_URL` absent from runtime)  
+**Test & Security Baseline:** `27/27` test suites, **144/144 tests passing**, `323` production pages/routes, `0` npm vulnerabilities (all & prod), `$0.00` total API spend recorded.
 
 ---
 
 ## 1. Master External Provider & Subsystem Matrix
 
-| Integration / Subsystem | Codebase ID / Flag | Credentials Configured | Runtime Status | Effective Spend Cap | Governance Checklist | Next Gate / Blocker |
-| :--- | :--- | :---: | :--- | :--- | :---: | :--- |
-| **Apify Public Instagram Actors** *(Primary Candidate)* | `apify_public_instagram` (`PROVIDER_APIFY_ENABLED=false`, `APIFY_CONTROLLED_PILOT_AUTHORIZED=false`) | **Yes** (`APIFY_API_TOKEN`, `APIFY_WEBHOOK_SECRET` in Vercel Secrets) | **CONFIGURED — DISABLED** (`$0` spent, `0` runs) | `<= $1/day`, `<= $4/mo`, `<= $0.10/run`, `<= 10 results/run`, `<= $4.73` platform remaining (PostgreSQL atomic) | `0 / 10` | 1) Owner clicks `Verify Read-Only Connection ($0)` to persist in Neon PG<br>2) Legal counsel commercial sign-off (`10/10`)<br>3) Separate owner pilot authorization |
-| **Google Gemini AI Engine** *(Next Candidate)* | `gemini_ai` (`PROVIDER_GEMINI_ENABLED=false`) | No | **DISABLED** (transparent deterministic fallback active) | Configured default `$10/day`, `$150/mo`; recommended pilot `$1/day`, `$10/mo` | `0 / 10` | Follow [GEMINI_API_CONFIGURATION_GUIDE.md](file:///c:/Users/Scorpio/Videos/Instagram/GEMINI_API_CONFIGURATION_GUIDE.md); harden `x-goog-api-key` header + gateway routing + `$0` verifier prior to activation |
-| **Meta Official Graph API** | `meta_official` (`PROVIDER_META_ENABLED=false`) | No | **DISABLED** | `$0` API fee (Meta App Review required) | `0 / 10` | Meta App Review & Business Verification |
-| **Meta Authorized OAuth Insights** | `authorized_insights` (`PROVIDER_AUTHORIZED_INSIGHTS_ENABLED=false`) | No | **DISABLED** | `$0` API fee | `0 / 10` | Meta App Review (`instagram_basic`, `instagram_manage_insights`) |
-| **Licensed Commercial Partner** | `licensed_third_party` (`PROVIDER_LICENSED_THIRD_PARTY_ENABLED=false`) | No | **DISABLED** | Per vendor SLA | `0 / 10` | Signed commercial redistribution/export SLA |
-| **Permitted Public Dataset** | `permitted_public_dataset` (`PROVIDER_PUBLIC_DATASET_ENABLED=false`) | No | **DISABLED** | `$0` | `0 / 10` | Dataset license verification |
-| **Resend Transactional Email** | `resend_email` (`PROVIDER_RESEND_ENABLED=false`, `EMAIL_NOTIFICATIONS_ENABLED=false`) | No | **DISABLED** | Tiered | `0 / 10` | Verified sending domain (SPF/DKIM/DMARC) + owner approval |
-| **Stripe / Live Payments** | `PAYMENTS_ENABLED=false`, `NEXT_PUBLIC_PAYMENTS_ENABLED=false` | No | **DISABLED** (`HTTP 503`) | N/A | N/A | Commercial readiness & separate owner approval |
-| **Public Registration** | `PUBLIC_REGISTRATION_ENABLED=false` | N/A | **CLOSED** (`HTTP 403`) | N/A | N/A | Owner launch authorization |
-| **Internal Demo Fixtures** | `demo_fixture` (`VIEWORA_ENABLE_DEMO_PROVIDER=false`) | N/A | **DISABLED** | `$0` | N/A | Intentionally disabled in Production |
-| **Background Jobs / Cron** | `BACKGROUND_JOBS_ENABLED=false` | No | **DISABLED** | N/A | N/A | Owner approval + `CRON_SECRET` |
-| **Upstash Redis (Optional)** | `UPSTASH_REDIS_REST_URL` | No | **NOT CONFIGURED** (PostgreSQL coordination active) | N/A | N/A | Optional horizontal scaling only |
+| Integration / Subsystem | Codebase ID / Flag | Credentials Configured | Persisted PG Verification | Runtime Status | Effective Spend Cap | Checklist | Next Gate / Blocker |
+| :--- | :--- | :---: | :---: | :--- | :--- | :---: | :--- |
+| **Apify Public Instagram Actors** | `apify_public_instagram` (`PROVIDER_APIFY_ENABLED=false`, `APIFY_CONTROLLED_PILOT_AUTHORIZED=false`) | **Yes** (Vercel Secrets) | **VERIFIED in Neon PG** (`2026-11-30T09:20:19Z`, `73ms`, `FREE` plan, `$4.7292` remaining, `2` `$0` checks, `0` runs) | **CONFIGURED — DISABLED** (`$0` spent) | `<= $1/d`, `<= $4/mo`, `<= $0.10/run`, `<= 10 res/run` | `0 / 10` | Legal counsel commercial sign-off (`10/10`) + separate owner pilot authorization |
+| **Google Gemini AI Engine** | `gemini_ai` (`PROVIDER_GEMINI_ENABLED=false`) | **Yes** (`GEMINI_API_KEY` Secret + `GEMINI_MODEL` + `$1/$5` budgets in Vercel Prod) | **Ready — Pending Owner `$0` Click** (`gemini_connection_verification_v1 = null`) | **CONFIGURED — DISABLED** (transparent deterministic template active) | `<= $1/d`, `<= $5/mo`, 50/75/90/100% alerts, Flash/Flash-Lite allowlist only | `0 / 10` | 1) Owner clicks `Verify Read-Only Connection ($0)` in Super Admin<br>2) Paid API tier + Privacy Policy update + `10/10` checklist before customer activation |
+| **Meta Official Graph API** | `meta_official` (`PROVIDER_META_ENABLED=false`) | No | N/A | **DISABLED** | `$0` (Meta App Review) | `0 / 10` | Meta App Review & Business Verification |
+| **Meta Authorized OAuth Insights** | `authorized_insights` (`PROVIDER_AUTHORIZED_INSIGHTS_ENABLED=false`) | No | N/A | **DISABLED** | `$0` | `0 / 10` | Meta App Review (`instagram_basic`, `instagram_manage_insights`) |
+| **Licensed Commercial Partner** | `licensed_third_party` (`PROVIDER_LICENSED_THIRD_PARTY_ENABLED=false`) | No | N/A | **DISABLED** | Per vendor SLA | `0 / 10` | Signed commercial redistribution/export SLA |
+| **Permitted Public Dataset** | `permitted_public_dataset` (`PROVIDER_PUBLIC_DATASET_ENABLED=false`) | No | N/A | **DISABLED** | `$0` | `0 / 10` | Dataset license verification |
+| **Resend Transactional Email** | `resend_email` (`PROVIDER_RESEND_ENABLED=false`, `EMAIL_NOTIFICATIONS_ENABLED=false`) | No | N/A | **DISABLED** | Tiered | `0 / 10` | Verified sending domain (SPF/DKIM/DMARC) + owner approval |
+| **Stripe / Live Payments** | `PAYMENTS_ENABLED=false`, `NEXT_PUBLIC_PAYMENTS_ENABLED=false` | No | N/A | **DISABLED** (`HTTP 503`) | N/A | N/A | Separate owner approval |
+| **Public Registration** | `PUBLIC_REGISTRATION_ENABLED=false` | N/A | N/A | **CLOSED** (`HTTP 403`) | N/A | N/A | Owner launch authorization |
+| **Internal Demo Fixtures** | `demo_fixture` (`VIEWORA_ENABLE_DEMO_PROVIDER=false`) | N/A | N/A | **DISABLED** | `$0` | N/A | Intentionally disabled in Production |
+| **Background Jobs / Cron** | `BACKGROUND_JOBS_ENABLED=false` | No | N/A | **DISABLED** | N/A | N/A | Owner approval + `CRON_SECRET` |
 
 ---
 
-## 2. Database & Security Posture Summary
+## 2. Complete Gemini Integration & Security Reports
 
-| Control | Live Verified State |
-| :--- | :--- |
-| **Hosted Production DB** | Neon PostgreSQL `18.7 (3190d2f)`, `healthy` (`300ms` via `/api/health`), `58` tables, `24` RLS policies |
-| **Runtime DB Role Isolation** | Strictly `viewora_app`; `DATABASE_ADMIN_URL` absent from Vercel Production |
-| **Local Dev DB (`14.25`)** | Local data intact; Windows Smart App Control / WDAC (`CreateProcess() error 4551`) blocks local child worker spawning — no Windows security protections disabled; hosted production unaffected |
-| **Distributed Spend Protection** | Atomic PostgreSQL `pg_advisory_xact_lock`, lowest-applicable Global + Provider + Platform Allowance limits, idempotency deduplication, settlement/refund, expired reservation recovery, fail-closed HTTP `503` on reservation store outage |
-| **Secret Exposure Audit** | Zero secrets leaked across `/api/health`, `/api/providers/health`, all 5 locales (`/en`, `/pt-BR`, `/es`, `/fr`, `/de`), webhook errors, and Neon `system_settings` |
-| **Multilingual Availability** | All 5 locales (`en`, `pt-BR`, `es`, `fr`, `de`) live and returning `HTTP 200` |
-
----
-
-## 3. Complete Deliverable Links
-
-1. [APIFY_FINAL_PRODUCTION_DEPLOYMENT_REPORT.md](file:///c:/Users/Scorpio/Videos/Instagram/APIFY_FINAL_PRODUCTION_DEPLOYMENT_REPORT.md)
-2. [APIFY_DISTRIBUTED_BUDGET_VERIFICATION_REPORT.md](file:///c:/Users/Scorpio/Videos/Instagram/APIFY_DISTRIBUTED_BUDGET_VERIFICATION_REPORT.md)
-3. [APIFY_PILOT_SECURITY_ACCEPTANCE_REPORT.md](file:///c:/Users/Scorpio/Videos/Instagram/APIFY_PILOT_SECURITY_ACCEPTANCE_REPORT.md)
-4. [GEMINI_API_CONFIGURATION_GUIDE.md](file:///c:/Users/Scorpio/Videos/Instagram/GEMINI_API_CONFIGURATION_GUIDE.md)
-5. [VIEWORA_EXTERNAL_INTEGRATION_STATUS.md](file:///c:/Users/Scorpio/Videos/Instagram/VIEWORA_EXTERNAL_INTEGRATION_STATUS.md)
+1. [GEMINI_CONFIGURATION_VERIFICATION_REPORT.md](file:///c:/Users/Scorpio/Videos/Instagram/GEMINI_CONFIGURATION_VERIFICATION_REPORT.md)
+2. [GEMINI_CONNECTION_READINESS_REPORT.md](file:///c:/Users/Scorpio/Videos/Instagram/GEMINI_CONNECTION_READINESS_REPORT.md)
+3. [GEMINI_BUDGET_SECURITY_REPORT.md](file:///c:/Users/Scorpio/Videos/Instagram/GEMINI_BUDGET_SECURITY_REPORT.md)
+4. [GEMINI_SUPER_ADMIN_CONTROL_PANEL_REPORT.md](file:///c:/Users/Scorpio/Videos/Instagram/GEMINI_SUPER_ADMIN_CONTROL_PANEL_REPORT.md)
+5. [GEMINI_PRODUCTION_DEPLOYMENT_REPORT.md](file:///c:/Users/Scorpio/Videos/Instagram/GEMINI_PRODUCTION_DEPLOYMENT_REPORT.md)
+6. [VIEWORA_EXTERNAL_INTEGRATION_STATUS.md](file:///c:/Users/Scorpio/Videos/Instagram/VIEWORA_EXTERNAL_INTEGRATION_STATUS.md)

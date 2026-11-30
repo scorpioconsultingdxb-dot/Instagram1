@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
 import { defaultApiGateway } from '@/lib/integrations';
+import { POST as apifyWebhookPost } from '@/app/api/webhooks/apify/route';
 import {
   APIFY_APPROVED_ACTORS,
   APIFY_PROVIDER_ID,
@@ -10,6 +12,8 @@ import {
   getMaskedApifyTokenStatus,
   normalizeApifyProfileItem,
   resetApifyMetricsForTests,
+  resetApifyWebhookReplayCacheForTests,
+  verifyApifyReadOnlyConnection,
   verifyApifyWebhookRequest,
 } from './apify';
 
@@ -75,7 +79,8 @@ describe('Apify Primary Data Provider Adapter — Mocked Contract & Integration 
     expect(lookup.meta.notice).toMatch(/disabled/i);
 
     const adminSnap = getApifyAdminSnapshot();
-    expect(adminSnap.readinessState).toBe('disabled_by_flag');
+    expect(adminSnap.readinessState).toBe('configured_disabled');
+    expect(adminSnap.readinessLabel).toBe('CONFIGURED — DISABLED');
     expect(adminSnap.maskedCredentialStatus).not.toContain(TEST_FAKE_TOKEN);
     expect(adminSnap.maskedCredentialStatus).toContain('apify_api_***');
   });
@@ -337,5 +342,138 @@ describe('Apify Primary Data Provider Adapter — Mocked Contract & Integration 
     const normalized = normalizeApifyProfileItem({ username: 'CleanHandle', followersCount: 100 });
     expect(normalized.username).toBe('cleanhandle');
     expect(normalized.historicalTrend).toEqual([]);
+  });
+
+  it('performs $0 read-only Apify connection verification without starting any Actor runs', async () => {
+    process.env.APIFY_API_TOKEN = TEST_FAKE_TOKEN;
+    process.env.PROVIDER_APIFY_ENABLED = 'false'; // Works safely while provider remains disabled!
+    process.env.APIFY_DAILY_BUDGET_USD = '1';
+    process.env.APIFY_MONTHLY_BUDGET_USD = '4';
+    process.env.APIFY_MAX_COST_PER_RUN_USD = '0.10';
+    process.env.APIFY_MAX_RESULTS_PER_RUN = '10';
+
+    const requestedUrls: string[] = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      requestedUrls.push(`${init?.method ?? 'GET'} ${url}`);
+      expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${TEST_FAKE_TOKEN}`);
+      expect(url).not.toContain(TEST_FAKE_TOKEN);
+
+      if (url.endsWith('/users/me')) {
+        return jsonResponse({ data: { id: 'usr_123', username: 'viewora_ops', plan: { id: 'FREE' } } });
+      }
+      if (url.endsWith('/users/me/limits')) {
+        return jsonResponse({
+          data: {
+            limits: { maxMonthlyUsageUsd: 5, maxConcurrentActorJobs: 5, dataRetentionDays: 7 },
+            current: { monthlyUsageUsd: 0.27 },
+          },
+        });
+      }
+      if (url.endsWith('/acts/apify~instagram-profile-scraper')) {
+        return jsonResponse({ data: { id: 'act_prof', name: 'instagram-profile-scraper', username: 'apify' } });
+      }
+      return jsonResponse({ error: 'unexpected' }, 404);
+    });
+
+    const verification = await verifyApifyReadOnlyConnection({
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    expect(verification.ok).toBe(true);
+    expect(verification.status).toBe('verified');
+    expect(verification.tokenValid).toBe(true);
+    expect(verification.planId).toBe('FREE');
+    expect(verification.monthlyUsageUsd).toBe(0.27);
+    expect(verification.maxMonthlyUsageUsd).toBe(5);
+    expect(verification.remainingAllowanceUsd).toBe(4.73);
+    expect(verification.maxConcurrentRuns).toBe(5);
+    expect(verification.dataRetentionDays).toBe(7);
+    expect(verification.approvedActorAccessible).toBe(true);
+    expect(verification.actorRunsStarted).toBe(0);
+    // Guarantee zero POST /runs requests were made
+    expect(requestedUrls.every((u) => u.startsWith('GET '))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes('/runs'))).toBe(false);
+
+    const snap = getApifyAdminSnapshot();
+    expect(snap.readinessLabel).toBe('CONFIGURED — DISABLED');
+    expect(snap.connectionVerification.status).toBe('verified');
+    expect(snap.limits.dailyBudgetUsd).toBe(1);
+    expect(snap.limits.monthlyBudgetUsd).toBe(4);
+    expect(snap.limits.maxCostPerRunUsd).toBe(0.1);
+    expect(snap.limits.maxResultsPerRun).toBe(10);
+  });
+
+  it('enforces webhook size limit, header-only secret auth, timestamp drift, and duplicate event deduplication on /api/webhooks/apify', async () => {
+    resetApifyWebhookReplayCacheForTests();
+    const secret = 'apify-webhook-prod-secret-0123456789abcdef';
+    process.env.APIFY_WEBHOOK_SECRET = secret;
+
+    // 1. Oversized payload (> 256 KB) -> 413
+    const hugeBody = 'x'.repeat(260 * 1024);
+    const oversizedReq = new NextRequest('https://instagram1-beta.vercel.app/api/webhooks/apify', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      body: hugeBody,
+    });
+    expect((await apifyWebhookPost(oversizedReq)).status).toBe(413);
+
+    // 2. Query-string secret rejected -> 401
+    const queryLeakReq = new NextRequest(
+      `https://instagram1-beta.vercel.app/api/webhooks/apify?secret=${secret}`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ eventType: 'TEST' }),
+      }
+    );
+    expect((await apifyWebhookPost(queryLeakReq)).status).toBe(401);
+
+    // 3. Stale timestamp (> 5 min old) -> 401
+    const staleReq = new NextRequest('https://instagram1-beta.vercel.app/api/webhooks/apify', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        eventType: 'ACTOR.RUN.SUCCEEDED',
+        createdAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        resource: { id: 'run_stale_1', status: 'SUCCEEDED', usageTotalUsd: 0.0026 },
+      }),
+    });
+    expect((await apifyWebhookPost(staleReq)).status).toBe(401);
+
+    // 4. Valid event accepted & duplicate dispatch deduplicated
+    const validPayload = JSON.stringify({
+      eventType: 'ACTOR.RUN.SUCCEEDED',
+      createdAt: new Date().toISOString(),
+      resource: { id: 'run_ok_42', status: 'SUCCEEDED', defaultDatasetId: 'ds_42', usageTotalUsd: 0.0026 },
+    });
+    const req1 = new NextRequest('https://instagram1-beta.vercel.app/api/webhooks/apify', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${secret}`,
+        'content-type': 'application/json',
+        'x-apify-webhook-dispatch-id': 'disp_unique_42',
+      },
+      body: validPayload,
+    });
+    const res1 = await apifyWebhookPost(req1);
+    const body1 = await res1.json();
+    expect(res1.status).toBe(200);
+    expect(body1.ok).toBe(true);
+    expect(body1.deduplicated).toBe(false);
+
+    const req2 = new NextRequest('https://instagram1-beta.vercel.app/api/webhooks/apify', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${secret}`,
+        'content-type': 'application/json',
+        'x-apify-webhook-dispatch-id': 'disp_unique_42',
+      },
+      body: validPayload,
+    });
+    const res2 = await apifyWebhookPost(req2);
+    const body2 = await res2.json();
+    expect(res2.status).toBe(200);
+    expect(body2.deduplicated).toBe(true);
   });
 });

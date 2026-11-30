@@ -35,6 +35,7 @@ import {
   updateProviderApprovalCheck,
   type IntegrationProviderId,
 } from '@/lib/integrations';
+import { getApifyAdminSnapshot, verifyApifyReadOnlyConnection } from '@/lib/providers/apify';
 import type { FeatureKey } from '@/lib/entitlements/types';
 
 const featureKeySchema = z.enum([
@@ -170,6 +171,9 @@ const adminActionSchema = z.discriminatedUnion('type', [
     ]),
     checkKey: z.string().trim().min(2).max(60),
     approved: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('verify_apify_connection'),
   }),
 ]);
 
@@ -688,6 +692,36 @@ async function handleAdminActionPost(request: NextRequest) {
       diff: { providerId: action.providerId, checkKey: action.checkKey, approved: action.approved },
     });
     return NextResponse.json({ ok: true, approvals, audit });
+  }
+
+  if (action.type === 'verify_apify_connection') {
+    if (!hasAdminCapability(actor.role, 'manage_flags')) {
+      return NextResponse.json(
+        { ok: false, error: `Role "${actor.role}" is not permitted to run Apify connection verification.` },
+        { status: 403 }
+      );
+    }
+    const connection = await verifyApifyReadOnlyConnection();
+    const audit = await persistAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: 'admin.apify_connection.verified_readonly',
+      targetType: 'integration_provider',
+      targetId: 'apify_public_instagram',
+      diff: {
+        status: connection.status,
+        tokenValid: connection.tokenValid,
+        planId: connection.planId,
+        approvedActorAccessible: connection.approvedActorAccessible,
+        actorRunsStarted: 0,
+      },
+    });
+    return NextResponse.json({
+      ok: connection.ok,
+      connection,
+      apifyManagement: getApifyAdminSnapshot(),
+      audit,
+    });
   }
 
   // update_cms

@@ -290,15 +290,39 @@ export interface ApifyRuntimeMetrics {
   perActor: Record<ApifyActorId, ApifyActorTelemetry>;
 }
 
+export interface ApifyConnectionVerificationResult {
+  ok: boolean;
+  status: 'unverified' | 'verified' | 'failed';
+  checkedAt: string | null;
+  tokenValid: boolean;
+  planId: string | null;
+  monthlyUsageUsd: number | null;
+  maxMonthlyUsageUsd: number | null;
+  remainingAllowanceUsd: number | null;
+  maxConcurrentRuns: number | null;
+  dataRetentionDays: number | null;
+  approvedActorId: ApifyActorId;
+  approvedActorAccessible: boolean;
+  actorRunsStarted: 0;
+  note: string;
+}
+
 export interface ApifyAdminManagementSnapshot {
   providerId: typeof APIFY_PROVIDER_ID;
-  readinessState: 'disabled_by_flag' | 'unconfigured' | 'enabled_ready' | 'kill_switched';
+  readinessState:
+    | 'configured_disabled'
+    | 'disabled_by_flag'
+    | 'unconfigured'
+    | 'enabled_ready'
+    | 'kill_switched';
+  readinessLabel: string;
   activationFlagEnvVar: 'PROVIDER_APIFY_ENABLED';
   flagEnabled: boolean;
   credentialsConfigured: boolean;
   maskedCredentialStatus: string;
   webhookSecretConfigured: boolean;
   emergencyKillSwitchActive: boolean;
+  connectionVerification: ApifyConnectionVerificationResult;
   limits: {
     dailyBudgetUsd: number;
     monthlyBudgetUsd: number;
@@ -324,6 +348,44 @@ export interface ApifyAdminManagementSnapshot {
 
 declare global {
   var __vieworaApifyMetrics: ApifyRuntimeMetrics | undefined;
+  var __vieworaApifyConnectionStatus: ApifyConnectionVerificationResult | undefined;
+  var __vieworaApifyWebhookSeenIds: Set<string> | undefined;
+}
+
+export function getApifyWebhookSeenSet(): Set<string> {
+  if (!globalThis.__vieworaApifyWebhookSeenIds) {
+    globalThis.__vieworaApifyWebhookSeenIds = new Set<string>();
+  }
+  return globalThis.__vieworaApifyWebhookSeenIds;
+}
+
+export function resetApifyWebhookReplayCacheForTests(): void {
+  globalThis.__vieworaApifyWebhookSeenIds = undefined;
+}
+
+function getDefaultConnectionStatus(): ApifyConnectionVerificationResult {
+  return {
+    ok: false,
+    status: 'unverified',
+    checkedAt: null,
+    tokenValid: false,
+    planId: null,
+    monthlyUsageUsd: null,
+    maxMonthlyUsageUsd: null,
+    remainingAllowanceUsd: null,
+    maxConcurrentRuns: null,
+    dataRetentionDays: null,
+    approvedActorId: 'apify/instagram-profile-scraper',
+    approvedActorAccessible: false,
+    actorRunsStarted: 0,
+    note: 'Read-only server-side verification has not been executed in this process yet.',
+  };
+}
+
+export function getLastApifyConnectionVerification(): ApifyConnectionVerificationResult {
+  return globalThis.__vieworaApifyConnectionStatus
+    ? { ...globalThis.__vieworaApifyConnectionStatus }
+    : getDefaultConnectionStatus();
 }
 
 function createEmptyActorTelemetry(): ApifyActorTelemetry {
@@ -370,6 +432,220 @@ function getApifyMetricsState(): ApifyRuntimeMetrics {
 
 export function resetApifyMetricsForTests(): void {
   globalThis.__vieworaApifyMetrics = undefined;
+  globalThis.__vieworaApifyConnectionStatus = undefined;
+}
+
+const apifyUserMeSchema = z.object({
+  data: z.object({
+    id: z.string().min(1),
+    username: z.string().optional(),
+    plan: z
+      .object({
+        id: z.string().optional(),
+        description: z.string().optional(),
+      })
+      .optional()
+      .nullable(),
+  }),
+});
+
+const apifyUserLimitsSchema = z.object({
+  data: z.object({
+    limits: z
+      .object({
+        maxMonthlyUsageUsd: z.number().nonnegative().optional().nullable(),
+        maxConcurrentActorJobs: z.number().nonnegative().optional().nullable(),
+        dataRetentionDays: z.number().nonnegative().optional().nullable(),
+      })
+      .optional()
+      .nullable(),
+    current: z
+      .object({
+        monthlyUsageUsd: z.number().nonnegative().optional().nullable(),
+      })
+      .optional()
+      .nullable(),
+  }),
+});
+
+const apifyActorMetaSchema = z.object({
+  data: z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    username: z.string().optional(),
+  }),
+});
+
+/**
+ * Executes a strictly READ-ONLY ($0 cost, zero Actor runs) server-side verification
+ * against official Apify REST API v2 endpoints using `Authorization: Bearer`:
+ *   1. GET /v2/users/me
+ *   2. GET /v2/users/me/limits
+ *   3. GET /v2/acts/apify~instagram-profile-scraper
+ *
+ * Works even while `PROVIDER_APIFY_ENABLED=false` so administrators can validate
+ * token validity, plan limits, and approved Actor accessibility BEFORE enabling runs.
+ * NEVER starts an Actor run, NEVER spends credits, and NEVER exposes APIFY_API_TOKEN.
+ */
+export async function verifyApifyReadOnlyConnection(options?: {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<ApifyConnectionVerificationResult> {
+  const checkedAt = new Date().toISOString();
+  const env = getEnv();
+  const token = (env.APIFY_API_TOKEN || '').trim();
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const timeoutMs = Math.max(2000, Math.min(options?.timeoutMs ?? 8000, 15000));
+
+  if (!token || /^(your_|replace_me|placeholder|changeme|example)/i.test(token)) {
+    const unconf: ApifyConnectionVerificationResult = {
+      ...getDefaultConnectionStatus(),
+      status: 'failed',
+      checkedAt,
+      note: 'APIFY_API_TOKEN is missing or contains a placeholder value.',
+    };
+    globalThis.__vieworaApifyConnectionStatus = unconf;
+    return unconf;
+  }
+
+  const urls = {
+    me: `${APIFY_API_BASE_URL}/users/me`,
+    limits: `${APIFY_API_BASE_URL}/users/me/limits`,
+    actor: `${APIFY_API_BASE_URL}/acts/${APIFY_APPROVED_ACTORS['apify/instagram-profile-scraper'].apiSlug}`,
+  };
+
+  for (const url of Object.values(urls)) {
+    const ssrf = validateOutboundProviderUrl(APIFY_PROVIDER_ID, url);
+    if (!ssrf.ok) {
+      const blocked: ApifyConnectionVerificationResult = {
+        ...getDefaultConnectionStatus(),
+        status: 'failed',
+        checkedAt,
+        note: ssrf.error,
+      };
+      globalThis.__vieworaApifyConnectionStatus = blocked;
+      return blocked;
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const authHeaders = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/json',
+  };
+
+  try {
+    const [meRes, limitsRes, actorRes] = await Promise.all([
+      fetchFn(urls.me, { method: 'GET', headers: authHeaders, signal: controller.signal }),
+      fetchFn(urls.limits, { method: 'GET', headers: authHeaders, signal: controller.signal }),
+      fetchFn(urls.actor, { method: 'GET', headers: authHeaders, signal: controller.signal }),
+    ]);
+    clearTimeout(timer);
+
+    if (
+      meRes.status === 401 ||
+      meRes.status === 403 ||
+      limitsRes.status === 401 ||
+      limitsRes.status === 403
+    ) {
+      const authFailed: ApifyConnectionVerificationResult = {
+        ...getDefaultConnectionStatus(),
+        status: 'failed',
+        checkedAt,
+        note: `Apify rejected APIFY_API_TOKEN (HTTP ${meRes.status}/${limitsRes.status}). Verify token validity and permissions.`,
+      };
+      globalThis.__vieworaApifyConnectionStatus = authFailed;
+      return authFailed;
+    }
+
+    if (!meRes.ok || !limitsRes.ok) {
+      const errRes: ApifyConnectionVerificationResult = {
+        ...getDefaultConnectionStatus(),
+        status: 'failed',
+        checkedAt,
+        note: `Read-only Apify check failed (users/me HTTP ${meRes.status}, limits HTTP ${limitsRes.status}).`,
+      };
+      globalThis.__vieworaApifyConnectionStatus = errRes;
+      return errRes;
+    }
+
+    const [meJson, limitsJson, actorJson] = await Promise.all([
+      readBoundedResponseJson(meRes),
+      readBoundedResponseJson(limitsRes),
+      actorRes.ok
+        ? readBoundedResponseJson(actorRes)
+        : Promise.resolve({ ok: false as const, error: `HTTP ${actorRes.status}` }),
+    ]);
+
+    if (!meJson.ok || !limitsJson.ok) {
+      const parseFail: ApifyConnectionVerificationResult = {
+        ...getDefaultConnectionStatus(),
+        status: 'failed',
+        checkedAt,
+        note: 'Apify read-only response failed bounded JSON parsing.',
+      };
+      globalThis.__vieworaApifyConnectionStatus = parseFail;
+      return parseFail;
+    }
+
+    const parsedMe = apifyUserMeSchema.safeParse(meJson.data);
+    const parsedLimits = apifyUserLimitsSchema.safeParse(limitsJson.data);
+    const parsedActor = actorJson.ok ? apifyActorMetaSchema.safeParse(actorJson.data) : null;
+
+    if (!parsedMe.success || !parsedLimits.success) {
+      const schemaFail: ApifyConnectionVerificationResult = {
+        ...getDefaultConnectionStatus(),
+        status: 'failed',
+        checkedAt,
+        note: 'Apify read-only response failed strict Zod schema validation.',
+      };
+      globalThis.__vieworaApifyConnectionStatus = schemaFail;
+      return schemaFail;
+    }
+
+    const monthlyUsageUsd = parsedLimits.data.data.current?.monthlyUsageUsd ?? null;
+    const maxMonthlyUsageUsd = parsedLimits.data.data.limits?.maxMonthlyUsageUsd ?? null;
+    const remainingAllowanceUsd =
+      typeof monthlyUsageUsd === 'number' && typeof maxMonthlyUsageUsd === 'number'
+        ? Number(Math.max(0, maxMonthlyUsageUsd - monthlyUsageUsd).toFixed(4))
+        : null;
+
+    const verified: ApifyConnectionVerificationResult = {
+      ok: true,
+      status: 'verified',
+      checkedAt,
+      tokenValid: true,
+      planId: parsedMe.data.data.plan?.id ?? null,
+      monthlyUsageUsd,
+      maxMonthlyUsageUsd,
+      remainingAllowanceUsd,
+      maxConcurrentRuns: parsedLimits.data.data.limits?.maxConcurrentActorJobs ?? null,
+      dataRetentionDays: parsedLimits.data.data.limits?.dataRetentionDays ?? null,
+      approvedActorId: 'apify/instagram-profile-scraper',
+      approvedActorAccessible: Boolean(parsedActor?.success),
+      actorRunsStarted: 0,
+      note: Boolean(parsedActor?.success)
+        ? 'Read-only Bearer authentication, account limits, and apify/instagram-profile-scraper metadata verified ($0 spent).'
+        : 'Token and limits verified ($0 spent), but apify/instagram-profile-scraper metadata check returned non-200.',
+    };
+    globalThis.__vieworaApifyConnectionStatus = verified;
+    return verified;
+  } catch (err) {
+    clearTimeout(timer);
+    const netFail: ApifyConnectionVerificationResult = {
+      ...getDefaultConnectionStatus(),
+      status: 'failed',
+      checkedAt,
+      note: redactSecretsAndPii(
+        err instanceof Error
+          ? `Read-only Apify connection error: ${err.message}`
+          : 'Network error reaching api.apify.com.'
+      ),
+    };
+    globalThis.__vieworaApifyConnectionStatus = netFail;
+    return netFail;
+  }
 }
 
 /**
@@ -963,14 +1239,22 @@ export function getApifyAdminSnapshot(): ApifyAdminManagementSnapshot {
     totalLookups > 0 ? Number(((metrics.cacheHits / totalLookups) * 100).toFixed(1)) : 0;
 
   let readinessState: ApifyAdminManagementSnapshot['readinessState'];
+  let readinessLabel: string;
   if (killSwitched) {
     readinessState = 'kill_switched';
+    readinessLabel = 'EMERGENCY HALTED';
+  } else if (!cred.flagEnabled && cred.credentialsConfigured) {
+    readinessState = 'configured_disabled';
+    readinessLabel = 'CONFIGURED — DISABLED';
   } else if (!cred.flagEnabled) {
     readinessState = 'disabled_by_flag';
+    readinessLabel = 'UNCONFIGURED — DISABLED';
   } else if (!cred.credentialsConfigured) {
     readinessState = 'unconfigured';
+    readinessLabel = 'UNCONFIGURED';
   } else {
     readinessState = 'enabled_ready';
+    readinessLabel = 'ENABLED — READY';
   }
 
   const dailyBasis = Math.max(metrics.dailyConfirmedSpentUsd, metrics.dailyEstimatedSpentUsd);
@@ -979,12 +1263,14 @@ export function getApifyAdminSnapshot(): ApifyAdminManagementSnapshot {
   return {
     providerId: APIFY_PROVIDER_ID,
     readinessState,
+    readinessLabel,
     activationFlagEnvVar: 'PROVIDER_APIFY_ENABLED',
     flagEnabled: cred.flagEnabled,
     credentialsConfigured: cred.credentialsConfigured,
     maskedCredentialStatus: getMaskedApifyTokenStatus(env.APIFY_API_TOKEN),
     webhookSecretConfigured: Boolean((env.APIFY_WEBHOOK_SECRET || '').trim().length >= 16),
     emergencyKillSwitchActive: killSwitched,
+    connectionVerification: getLastApifyConnectionVerification(),
     limits: {
       dailyBudgetUsd: env.APIFY_DAILY_BUDGET_USD,
       monthlyBudgetUsd: env.APIFY_MONTHLY_BUDGET_USD,

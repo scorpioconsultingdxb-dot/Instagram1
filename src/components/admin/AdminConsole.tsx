@@ -230,6 +230,10 @@ export function AdminConsole({
     nextActive: boolean;
   } | null>(null);
   const [killSwitchBusy, setKillSwitchBusy] = useState(false);
+  const [apifyState, setApifyState] = useState<ApifyAdminManagementSnapshot | undefined>(
+    apifyManagement
+  );
+  const [apifyVerifyBusy, setApifyVerifyBusy] = useState(false);
   const [providerApprovals, setProviderApprovals] = useState<ProviderApprovalMap>(
     initialProviderApprovals
   );
@@ -1800,7 +1804,7 @@ export function AdminConsole({
                 </div>
 
                 {/* Consolidated Apify Primary Data Provider Management Panel */}
-                {apifyManagement ? (
+                {apifyState ? (
                   <div className="rounded-xl border border-violet-200/80 bg-slate-50 p-4 text-xs dark:border-violet-900/50 dark:bg-[#0F172A]">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
@@ -1810,87 +1814,123 @@ export function AdminConsole({
                           </h3>
                           <span
                             className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                              apifyManagement.readinessState === 'enabled_ready'
+                              apifyState.readinessState === 'enabled_ready'
                                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-[#34D399]'
-                                : apifyManagement.readinessState === 'kill_switched'
+                                : apifyState.readinessState === 'kill_switched'
                                   ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
                                   : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                             }`}
                           >
-                            {apifyManagement.readinessState.replace(/_/g, ' ')}
+                            {apifyState.readinessLabel}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                              apifyState.connectionVerification.status === 'verified'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-[#34D399]'
+                                : apifyState.connectionVerification.status === 'failed'
+                                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                  : 'bg-slate-200 text-slate-700 dark:bg-[#192337] dark:text-slate-300'
+                            }`}
+                          >
+                            Connection: {apifyState.connectionVerification.status}
                           </span>
                         </div>
                         <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                          {apifyManagement.complianceNotice}
+                          {apifyState.complianceNotice}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={!canManageEntitlements || killSwitchBusy}
-                        onClick={() =>
-                          setKillSwitchConfirm({
-                            scope: 'apify_public_instagram',
-                            label: 'Apify Public Instagram Provider',
-                            nextActive: !Boolean(providerKillSwitches['apify_public_instagram']),
-                          })
-                        }
-                        className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
-                          providerKillSwitches['apify_public_instagram']
-                            ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                            : 'bg-rose-600 text-white hover:bg-rose-700'
-                        }`}
-                      >
-                        {providerKillSwitches['apify_public_instagram']
-                          ? 'Clear Apify Emergency Halt'
-                          : 'Emergency Disable Apify'}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={!canManageEntitlements || apifyVerifyBusy}
+                          onClick={async () => {
+                            setApifyVerifyBusy(true);
+                            try {
+                              const res = await runAction(
+                                { type: 'verify_apify_connection' },
+                                'Executed read-only Apify connection verification ($0 cost, 0 Actor runs).'
+                              );
+                              if (res.data?.apifyManagement) {
+                                setApifyState(
+                                  res.data.apifyManagement as ApifyAdminManagementSnapshot
+                                );
+                              }
+                            } finally {
+                              setApifyVerifyBusy(false);
+                            }
+                          }}
+                          className="rounded-xl border border-violet-300 bg-white px-3 py-1.5 text-[11px] font-bold text-[#6941EF] hover:bg-violet-50 disabled:opacity-50 dark:border-violet-800 dark:bg-[#131C2E] dark:text-[#A99AFF]"
+                        >
+                          {apifyVerifyBusy ? 'Verifying…' : 'Verify Read-Only Connection ($0)'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canManageEntitlements || killSwitchBusy}
+                          onClick={() =>
+                            setKillSwitchConfirm({
+                              scope: 'apify_public_instagram',
+                              label: 'Apify Public Instagram Provider',
+                              nextActive: !Boolean(providerKillSwitches['apify_public_instagram']),
+                            })
+                          }
+                          className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+                            providerKillSwitches['apify_public_instagram']
+                              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                              : 'bg-rose-600 text-white hover:bg-rose-700'
+                          }`}
+                        >
+                          {providerKillSwitches['apify_public_instagram']
+                            ? 'Clear Apify Emergency Halt'
+                            : 'Emergency Disable Apify'}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6 tabular-nums">
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
-                        <p className="text-[10px] text-[#64748B]">Activation Flag</p>
+                        <p className="text-[10px] text-[#64748B]">Activation Status</p>
                         <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
-                          {apifyManagement.flagEnabled ? 'ENABLED' : 'FALSE'}
+                          {apifyState.readinessLabel}
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
                         <p className="text-[10px] text-[#64748B]">API Requests / Runs</p>
                         <p className="mt-0.5 font-display text-sm font-extrabold text-[#0F172A] dark:text-white">
-                          {apifyManagement.metrics.apiRequests} / {apifyManagement.metrics.actorRuns}
+                          {apifyState.metrics.apiRequests} / {apifyState.metrics.actorRuns}
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
                         <p className="text-[10px] text-[#64748B]">Results / Failed</p>
                         <p className="mt-0.5 font-display text-sm font-extrabold text-[#0F172A] dark:text-white">
-                          {apifyManagement.metrics.resultsReceived} / {apifyManagement.metrics.failedRuns}
+                          {apifyState.metrics.resultsReceived} / {apifyState.metrics.failedRuns}
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
                         <p className="text-[10px] text-[#64748B]">Est. vs Confirmed USD</p>
                         <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
-                          ${apifyManagement.metrics.estimatedCostUsd.toFixed(4)} / ${apifyManagement.metrics.confirmedCostUsd.toFixed(4)}
+                          ${apifyState.metrics.estimatedCostUsd.toFixed(4)} / ${apifyState.metrics.confirmedCostUsd.toFixed(4)}
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
                         <p className="text-[10px] text-[#64748B]">Daily / Monthly Caps</p>
                         <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
-                          ${apifyManagement.limits.dailyBudgetUsd} / ${apifyManagement.limits.monthlyBudgetUsd}
+                          ${apifyState.limits.dailyBudgetUsd} / ${apifyState.limits.monthlyBudgetUsd}
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-[#263047] dark:bg-[#131C2E]">
                         <p className="text-[10px] text-[#64748B]">Cache Hit Rate</p>
                         <p className="mt-0.5 font-mono text-xs font-bold text-[#0F172A] dark:text-white">
-                          {apifyManagement.cachePerformance.hitRatePercent}% ({apifyManagement.cachePerformance.hits} hits)
+                          {apifyState.cachePerformance.hitRatePercent}% ({apifyState.cachePerformance.hits} hits)
                         </p>
                       </div>
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-[10px] text-[#64748B]">
-                      <span>Credential: {apifyManagement.maskedCredentialStatus}</span>
-                      <span>· Webhook Secret: {apifyManagement.webhookSecretConfigured ? 'Configured' : 'Not configured'}</span>
-                      <span>· Max Cost/Run: ${apifyManagement.limits.maxCostPerRunUsd.toFixed(2)}</span>
-                      <span>· Max Results/Run: {apifyManagement.limits.maxResultsPerRun}</span>
-                      <span>· Counter Scope: process-local</span>
+                      <span>Credential: {apifyState.maskedCredentialStatus}</span>
+                      <span>· Webhook Secret: {apifyState.webhookSecretConfigured ? 'Configured' : 'Not configured'}</span>
+                      <span>· Max Cost/Run: ${apifyState.limits.maxCostPerRunUsd.toFixed(2)}</span>
+                      <span>· Max Results/Run: {apifyState.limits.maxResultsPerRun}</span>
+                      <span>· Connection Check: {apifyState.connectionVerification.note}</span>
                     </div>
 
                     <div className="mt-3 overflow-x-auto">
@@ -1906,8 +1946,8 @@ export function AdminConsole({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200/70 dark:divide-[#263047]">
-                          {apifyManagement.approvedActors.map((actorSpec) => {
-                            const stat = apifyManagement.metrics.perActor[actorSpec.actorId];
+                          {apifyState.approvedActors.map((actorSpec) => {
+                            const stat = apifyState.metrics.perActor[actorSpec.actorId];
                             return (
                               <tr key={actorSpec.actorId}>
                                 <td className="py-1.5 pr-3 font-mono font-semibold text-[#0F172A] dark:text-white">

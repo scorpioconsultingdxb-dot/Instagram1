@@ -25,6 +25,7 @@ import {
   getRecentObservabilityEvents,
 } from '@/lib/observability/metrics';
 import { loadApifyAdminSnapshot } from '@/lib/providers/apify';
+import { loadGeminiAdminSnapshot } from '@/lib/ai/gemini';
 
 export async function GET() {
   try {
@@ -86,6 +87,7 @@ export async function GET() {
         recentEvents: getRecentObservabilityEvents(25),
       },
       apifyManagement: await loadApifyAdminSnapshot(),
+      geminiManagement: await loadGeminiAdminSnapshot(),
     });
   } catch {
     return NextResponse.json(

@@ -42,6 +42,10 @@ import {
   loadApifyAdminSnapshot,
   verifyApifyReadOnlyConnection,
 } from '@/lib/providers/apify';
+import {
+  loadGeminiAdminSnapshot,
+  verifyGeminiReadOnlyConnection,
+} from '@/lib/ai/gemini';
 import type { FeatureKey } from '@/lib/entitlements/types';
 
 const featureKeySchema = z.enum([
@@ -180,6 +184,9 @@ const adminActionSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('verify_apify_connection'),
+  }),
+  z.object({
+    type: z.literal('verify_gemini_connection'),
   }),
   z.object({
     type: z.literal('apify_pilot_run'),
@@ -743,6 +750,48 @@ async function handleAdminActionPost(request: NextRequest) {
       ok: connection.ok,
       connection,
       apifyManagement,
+      audit,
+    });
+  }
+
+  if (action.type === 'verify_gemini_connection') {
+    if (!hasAdminCapability(actor.role, 'manage_flags')) {
+      return NextResponse.json(
+        { ok: false, error: `Role "${actor.role}" is not permitted to run Gemini connection verification.` },
+        { status: 403 }
+      );
+    }
+    const [connection, approvalsMap] = await Promise.all([
+      verifyGeminiReadOnlyConnection(),
+      loadProviderApprovalMap().catch(() => ({} as Record<string, Record<string, boolean>>)),
+    ]);
+    const audit = await persistAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: 'admin.gemini_connection.verified_readonly',
+      targetType: 'integration_provider',
+      targetId: 'gemini_ai',
+      diff: {
+        status: connection.status,
+        apiKeyValid: connection.apiKeyValid,
+        configuredModel: connection.configuredModel,
+        modelDisplayName: connection.modelDisplayName,
+        modelAccessible: connection.modelAccessible,
+        inputTokenLimit: connection.inputTokenLimit,
+        outputTokenLimit: connection.outputTokenLimit,
+        verificationLatencyMs: connection.verificationLatencyMs,
+        readOnlyVerificationCount: connection.readOnlyVerificationCount,
+        storageBackend: connection.storageBackend,
+        contentGenerationsStarted: 0,
+      },
+    });
+    const geminiManagement = await loadGeminiAdminSnapshot({
+      providerApprovals: approvalsMap['gemini_ai'],
+    });
+    return NextResponse.json({
+      ok: connection.ok,
+      connection,
+      geminiManagement,
       audit,
     });
   }

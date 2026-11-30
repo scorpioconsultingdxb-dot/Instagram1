@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getEnv } from '@/lib/env';
 import { isAllowedCsrfOrigin } from '@/lib/auth/secret';
 import { getCurrentSessionUser } from '@/lib/auth/session';
 import {
@@ -208,7 +209,7 @@ export async function POST(request: NextRequest) {
     monthlyLimit: aiFeature.numericLimit,
     reportType: action.capabilityId,
     executionMode: isProviderEffectivelyEnabled('gemini_ai') ? 'live_gemini' : 'template_fallback',
-    modelName: isProviderEffectivelyEnabled('gemini_ai') ? 'gemini-2.5-flash' : 'deterministic_template',
+    modelName: isProviderEffectivelyEnabled('gemini_ai') ? getEnv().GEMINI_MODEL : 'deterministic_template',
   });
   if (!reservation.ok) {
     return NextResponse.json(

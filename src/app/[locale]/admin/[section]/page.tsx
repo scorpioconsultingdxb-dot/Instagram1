@@ -6,7 +6,7 @@ import { getCurrentSessionUser, isAdminRole, loadAdminUsers } from '@/lib/auth/s
 import { loadConfiguredPlans } from '@/lib/entitlements/service';
 import { defaultProviderRegistry, loadApifyAdminSnapshot } from '@/lib/providers';
 import { PROVIDER_EVALUATION_MATRIX } from '@/lib/providers/resilience';
-import { getAiCostSummary } from '@/lib/ai/gemini';
+import { getAiCostSummary, loadGeminiAdminSnapshot } from '@/lib/ai/gemini';
 import { defaultJobQueue } from '@/lib/jobs/queue';
 import { listEmailDeliveries } from '@/lib/email/resend';
 import { getReferralOverview } from '@/lib/referrals/service';
@@ -214,7 +214,10 @@ export default async function AdminSectionPage({
     loadAuditLogs(),
     loadFeatureFlags(),
   ]);
-  const apifyManagement = await loadApifyAdminSnapshot();
+  const [apifyManagement, geminiManagement] = await Promise.all([
+    loadApifyAdminSnapshot(),
+    loadGeminiAdminSnapshot(),
+  ]);
 
   return (
     <AdminConsole
@@ -224,6 +227,7 @@ export default async function AdminSectionPage({
       initialPlans={initialPlans}
       providerHealth={providerHealth}
       apifyManagement={apifyManagement}
+      geminiManagement={geminiManagement}
       apiUsage={getApiUsageMetrics()}
       searchAnalytics={getSearchAnalyticsMetrics()}
       conversionAnalytics={conversionAnalytics}

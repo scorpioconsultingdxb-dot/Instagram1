@@ -46,7 +46,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Profile Intelligence Summary',
     category: 'intelligence',
     description: 'Synthesizes public profile positioning, bio signals, completeness, and cadence.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 6000,
     maxOutputTokens: 900,
     timeoutMs: 12000,
@@ -58,7 +58,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Competitor Research Summary',
     category: 'intelligence',
     description: 'Compares compatible public peer metrics while flagging provenance or date mismatches.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 8000,
     maxOutputTokens: 1000,
     timeoutMs: 12000,
@@ -70,7 +70,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Engagement Analysis',
     category: 'intelligence',
     description: 'Breaks down ERF, post interaction spread, and Reel/Carousel/Image performance.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 6000,
     maxOutputTokens: 900,
     timeoutMs: 12000,
@@ -82,7 +82,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Historical Growth Analysis',
     category: 'intelligence',
     description: 'Evaluates strictly observed checkpoint deltas without inventing missing history.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 6000,
     maxOutputTokens: 900,
     timeoutMs: 12000,
@@ -94,7 +94,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Content Strategy Recommendations',
     category: 'strategy',
     description: 'Builds format mix and weekly publishing recommendations from observed cadence.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 6000,
     maxOutputTokens: 1000,
     timeoutMs: 12000,
@@ -106,7 +106,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Bio Optimization',
     category: 'copy',
     description: 'Audits public bio clarity, CTA presence, link usage, and character economy.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 3000,
     maxOutputTokens: 700,
     timeoutMs: 10000,
@@ -118,7 +118,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Caption Assistance',
     category: 'copy',
     description: 'Drafts structured hooks, value blocks, and clear CTAs tailored to workspace goals.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 4000,
     maxOutputTokens: 800,
     timeoutMs: 10000,
@@ -130,7 +130,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Hashtag Research Assistance',
     category: 'copy',
     description: 'Organizes niche, mid-tier, and community hashtags derived from observed public posts.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 4000,
     maxOutputTokens: 750,
     timeoutMs: 10000,
@@ -142,7 +142,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Influencer Research Summary',
     category: 'intelligence',
     description: 'Evaluates public creator consistency, engagement quality, and partnership fit.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 6000,
     maxOutputTokens: 900,
     timeoutMs: 12000,
@@ -154,7 +154,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Campaign Planning Assistance',
     category: 'strategy',
     description: 'Structures campaign phases, KPIs, deliverable cadence, and measurement checklists.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 7000,
     maxOutputTokens: 1100,
     timeoutMs: 12000,
@@ -166,7 +166,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Executive Report Summary',
     category: 'reporting',
     description: 'Creates concise leadership-ready executive briefs with methodology disclosures.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 8000,
     maxOutputTokens: 1100,
     timeoutMs: 12000,
@@ -178,7 +178,7 @@ export const AI_CAPABILITY_CATALOG: readonly AiCapabilitySpec[] = [
     title: 'Agency Client Recommendations',
     category: 'agency',
     description: 'Produces client-ready action plans separating verified observations from priorities.',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.5-flash-lite',
     maxInputChars: 8000,
     maxOutputTokens: 1200,
     timeoutMs: 12000,
@@ -420,12 +420,17 @@ export async function executeAiStudioCapability(params: {
 
   if (geminiLiveReady && params.dataClass !== 'demo') {
     if (!params.bypassDistributedBudget && isDatabaseConfigured()) {
-      const budget = await reserveDistributedApiBudget({
-        providerId: 'gemini_ai',
-        estimatedCostUsd,
-      }).catch(() => null);
-      if (budget && !budget.allowed) {
-        safetyFlags.push('budget_cap_blocked_live_ai');
+      try {
+        const budget = await reserveDistributedApiBudget({
+          providerId: 'gemini_ai',
+          estimatedCostUsd,
+          idempotencyKey: params.idempotencyKey,
+        });
+        if (!budget.allowed) {
+          safetyFlags.push('budget_cap_blocked_live_ai');
+        }
+      } catch {
+        safetyFlags.push('budget_store_unavailable_fail_closed');
       }
     }
   }

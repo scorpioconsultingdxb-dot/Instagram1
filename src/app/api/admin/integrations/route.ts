@@ -14,6 +14,7 @@ import { getDbBackgroundJobSummary } from '@/lib/db/repositories/jobs.repo';
 import { loadAdminCommunicationOverview } from '@/lib/db/repositories/email.repo';
 import { defaultJobQueue } from '@/lib/jobs/queue';
 import { loadApifyAdminSnapshot } from '@/lib/providers/apify';
+import { loadGeminiAdminSnapshot } from '@/lib/ai/gemini';
 
 /**
  * Super Admin Integration Center 2.0 telemetry endpoint (Stages 41–49).
@@ -51,9 +52,14 @@ export async function GET() {
     ).catch(() => null),
   ]);
 
-  const apifyManagement = await loadApifyAdminSnapshot({
-    providerApprovals: providerApprovals['apify_public_instagram'],
-  });
+  const [apifyManagement, geminiManagement] = await Promise.all([
+    loadApifyAdminSnapshot({
+      providerApprovals: providerApprovals['apify_public_instagram'],
+    }),
+    loadGeminiAdminSnapshot({
+      providerApprovals: providerApprovals['gemini_ai'],
+    }),
+  ]);
 
   const dailySpent = persistentTelemetry?.dailySpentUsd ?? snapshot.costControl.dailySpentUsd;
   const dailyCap = persistentTelemetry?.dailyCapUsd ?? snapshot.costControl.dailyCapUsd;
@@ -76,6 +82,7 @@ export async function GET() {
       jobQueueSummary,
       communicationOverview,
       apifyManagement,
+      geminiManagement,
     },
     {
       headers: {

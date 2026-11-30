@@ -7,6 +7,7 @@ import { buildPageMetadata } from '@/lib/seo/metadata';
 import { getCurrentSessionUser, isAdminRole, loadAdminUsers } from '@/lib/auth/session';
 import { loadConfiguredPlans } from '@/lib/entitlements/service';
 import { defaultProviderRegistry, loadApifyAdminSnapshot } from '@/lib/providers';
+import { loadGeminiAdminSnapshot } from '@/lib/ai/gemini';
 import {
   getApiUsageMetrics,
   getLocalStorageUsageSummary,
@@ -134,9 +135,14 @@ export default async function AdminPage({
       : Promise.resolve(defaultJobQueue.getSummary()),
   ]);
 
-  const apifyManagement = await loadApifyAdminSnapshot({
-    providerApprovals: providerApprovals['apify_public_instagram'],
-  });
+  const [apifyManagement, geminiManagement] = await Promise.all([
+    loadApifyAdminSnapshot({
+      providerApprovals: providerApprovals['apify_public_instagram'],
+    }),
+    loadGeminiAdminSnapshot({
+      providerApprovals: providerApprovals['gemini_ai'],
+    }),
+  ]);
 
   return (
     <AdminConsole
@@ -149,6 +155,7 @@ export default async function AdminPage({
       backupSummary={getBackupDirectorySummary()}
       integrationCenter={defaultApiGateway.getIntegrationCenterSnapshot()}
       apifyManagement={apifyManagement}
+      geminiManagement={geminiManagement}
       distributedTelemetry={distributedTelemetry}
       communicationOverview={communicationOverview}
       customerUsageSummary={customerUsageSummary}

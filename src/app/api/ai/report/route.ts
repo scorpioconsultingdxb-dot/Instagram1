@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getEnv } from '@/lib/env';
 import { isAllowedCsrfOrigin } from '@/lib/auth/secret';
 import { getCurrentSessionUser } from '@/lib/auth/session';
 import {
@@ -99,7 +100,7 @@ async function handleAiReportPost(request: NextRequest) {
     monthlyLimit: entitlements.rules.ai_profile_reports.numericLimit,
     reportType: parsed.data.reportType,
     executionMode: isProviderEffectivelyEnabled('gemini_ai') ? 'live_gemini' : 'template_fallback',
-    modelName: isProviderEffectivelyEnabled('gemini_ai') ? 'gemini-2.5-flash' : 'deterministic_template',
+    modelName: isProviderEffectivelyEnabled('gemini_ai') ? getEnv().GEMINI_MODEL : 'deterministic_template',
   });
   if (!atomicQuota.ok) {
     return NextResponse.json(

@@ -175,7 +175,7 @@ function StoryViewerWorkspace({
   dict,
   sampleHandles,
 }: {
-  dict: Dictionary;
+  dict: ProfileSearchDict;
   sampleHandles: string[];
 }) {
   const [handle, setHandle] = useState('viewora.studio');
@@ -292,7 +292,7 @@ function StoryViewerWorkspace({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
               Story Source Status for @{response.result.data.username}
-            </h3>
+            </h2>
             <ProvenanceBadge dataClass="unavailable" labels={dict.provenance} />
           </div>
           <p className="mt-2 text-sm text-[#0F172A]/85 dark:text-slate-300">
@@ -307,7 +307,7 @@ function StoryViewerWorkspace({
   );
 }
 
-function EngagementCalculatorWorkspace({ dict }: { dict: Dictionary }) {
+function EngagementCalculatorWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [followers, setFollowers] = useState(48200);
   const [avgLikes, setAvgLikes] = useState(1840);
   const [avgComments, setAvgComments] = useState(142);
@@ -397,7 +397,7 @@ function EngagementCalculatorWorkspace({ dict }: { dict: Dictionary }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Engagement Breakdown · {result.rating}
-              </h3>
+              </h2>
               <div className="flex items-center gap-2">
                 <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
                 <button
@@ -449,7 +449,7 @@ function EngagementCalculatorWorkspace({ dict }: { dict: Dictionary }) {
   );
 }
 
-function FollowerGrowthWorkspace({ dict }: { dict: Dictionary }) {
+function FollowerGrowthWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [startFollowers, setStartFollowers] = useState(41200);
   const [endFollowers, setEndFollowers] = useState(48200);
   const [days, setDays] = useState(150);
@@ -521,7 +521,7 @@ function FollowerGrowthWorkspace({ dict }: { dict: Dictionary }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Growth Velocity &amp; Milestone Estimate
-              </h3>
+              </h2>
               <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -568,7 +568,7 @@ function FollowerGrowthWorkspace({ dict }: { dict: Dictionary }) {
   );
 }
 
-function BioAnalyzerWorkspace({ dict }: { dict: Dictionary }) {
+function BioAnalyzerWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [bio, setBio] = useState(
     'Small-batch Nordic coffee roastery ☕\nWeekly brew guides & origin notes\nShop fresh beans via our link below 👇'
   );
@@ -642,7 +642,7 @@ function BioAnalyzerWorkspace({ dict }: { dict: Dictionary }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
               Bio Readiness Score: {result.score} / 100
-            </h3>
+            </h2>
             <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
           </div>
           <div
@@ -686,7 +686,7 @@ function BioAnalyzerWorkspace({ dict }: { dict: Dictionary }) {
   );
 }
 
-function HashtagGeneratorWorkspace({ dict }: { dict: Dictionary }) {
+function HashtagGeneratorWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [topic, setTopic] = useState('specialty coffee pour over');
   const [niche, setNiche] = useState('food');
   const [copied, setCopied] = useState(false);
@@ -773,7 +773,7 @@ function HashtagGeneratorWorkspace({ dict }: { dict: Dictionary }) {
             <div className="flex items-center gap-2">
               <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Balanced Hashtag Set ({tags.all.length} tags)
-              </h3>
+              </h2>
               <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
             </div>
             <button
@@ -801,7 +801,7 @@ function HashtagGeneratorWorkspace({ dict }: { dict: Dictionary }) {
   );
 }
 
-function CompetitorComparisonWorkspace({ dict }: { dict: Dictionary }) {
+function CompetitorComparisonWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [isDemoPreset, setIsDemoPreset] = useState(true);
   const [accountA, setAccountA] = useState({
     name: '@viewora.studio (Demo)',
@@ -952,7 +952,7 @@ function CompetitorComparisonWorkspace({ dict }: { dict: Dictionary }) {
   );
 }
 
-function InfluencerAnalyzerWorkspace({ dict }: { dict: Dictionary }) {
+function InfluencerAnalyzerWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [followers, setFollowers] = useState(74900);
   const [avgLikes, setAvgLikes] = useState(3180);
   const [avgComments, setAvgComments] = useState(214);
@@ -1021,7 +1021,7 @@ function InfluencerAnalyzerWorkspace({ dict }: { dict: Dictionary }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Creator Evaluation Summary
-              </h3>
+              </h2>
               <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1047,7 +1047,7 @@ function InfluencerAnalyzerWorkspace({ dict }: { dict: Dictionary }) {
   );
 }
 
-function PostPerformanceWorkspace({ dict }: { dict: Dictionary }) {
+function PostPerformanceWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [likes, setLikes] = useState(1840);
   const [comments, setComments] = useState(142);
   const [saves, setSaves] = useState(690);
@@ -1125,7 +1125,7 @@ function PostPerformanceWorkspace({ dict }: { dict: Dictionary }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Post Diagnostics: {result.verdict}
-              </h3>
+              </h2>
               <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1154,7 +1154,7 @@ function PostPerformanceWorkspace({ dict }: { dict: Dictionary }) {
   );
 }
 
-function CaptionGeneratorWorkspace({ dict }: { dict: Dictionary }) {
+function CaptionGeneratorWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [topic, setTopic] = useState('Q4 Instagram carousel benchmark insights');
   const [tone, setTone] = useState<CaptionTone>('professional');
   const [cta, setCta] = useState('Save this breakdown for your next weekly planning session.');
@@ -1284,7 +1284,7 @@ function CaptionGeneratorWorkspace({ dict }: { dict: Dictionary }) {
   );
 }
 
-function ContentIdeasWorkspace({ dict }: { dict: Dictionary }) {
+function ContentIdeasWorkspace({ dict }: { dict: ProfileSearchDict }) {
   const [niche, setNiche] = useState('specialty coffee branding');
   const [audience, setAudience] = useState('independent cafe founders');
   const [goal, setGoal] = useState<'reach' | 'saves' | 'conversion' | 'community'>('saves');
@@ -1365,7 +1365,7 @@ function ContentIdeasWorkspace({ dict }: { dict: Dictionary }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
               Structured Content Calendar Ideas ({ideas.length})
-            </h3>
+            </h2>
             <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
           </div>
 
@@ -1379,13 +1379,13 @@ function ContentIdeasWorkspace({ dict }: { dict: Dictionary }) {
                   <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase text-[#6941EF] dark:bg-violet-950 dark:text-[#A99AFF]">
                     {idea.format}
                   </span>
-                  <span className="text-[11px] font-semibold text-[#0891B2] dark:text-[#22D3EE]">
+                  <span className="text-[11px] font-semibold text-cyan-700 dark:text-[#22D3EE]">
                     KPI: {idea.kpiFocus}
                   </span>
                 </div>
                 <h3 className="mt-2 font-display text-sm font-bold text-[#0F172A] dark:text-white">
                   {idea.title}
-                </h4>
+                </h3>
                 <p className="mt-1 text-xs italic text-[#64748B] dark:text-[#94A3B8]">
                   Hook: {idea.hook}
                 </p>

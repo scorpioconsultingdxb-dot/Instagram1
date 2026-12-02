@@ -35,9 +35,12 @@ export default async function PricingPage({
   const { locale } = await params;
   const safeLocale: Locale = isSupportedLocale(locale) ? locale : DEFAULT_LOCALE;
   const dict = getDictionary(safeLocale);
-  const plans = (await loadConfiguredPlans().catch(() => INITIAL_PLANS)).filter((p) => p.isActive);
+  const [allPlans, user] = await Promise.all([
+    loadConfiguredPlans().catch(() => INITIAL_PLANS),
+    getCurrentSessionUser().catch(() => null),
+  ]);
+  const plans = allPlans.filter((p) => p.isActive);
   const paymentsEnabled = isPaymentsEnabled();
-  const user = await getCurrentSessionUser().catch(() => null);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8" data-page-ready="pricing">
@@ -56,7 +59,7 @@ export default async function PricingPage({
       <div className="mt-10">
         <PricingExperience
           locale={safeLocale}
-          dict={dict}
+          pricingDict={dict.pricing}
           plans={plans}
           paymentsEnabled={paymentsEnabled}
           currentPlanCode={user?.planCode ?? null}

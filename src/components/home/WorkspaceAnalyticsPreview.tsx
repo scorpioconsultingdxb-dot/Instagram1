@@ -190,7 +190,7 @@ export function WorkspaceAnalyticsPreview({
             </div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-[#263047] dark:bg-[#0F172A]">
               <p className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">Reels Share</p>
-              <p className="mt-1 font-display text-xl font-extrabold tabular-nums text-[#0891B2] dark:text-[#22D3EE]">
+              <p className="mt-1 font-display text-xl font-extrabold tabular-nums text-cyan-700 dark:text-[#22D3EE]">
                 {active.mix.reels}%
               </p>
               <p className="mt-0.5 text-[11px] text-[#64748B] dark:text-[#94A3B8]">

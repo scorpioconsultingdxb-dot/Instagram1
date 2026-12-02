@@ -62,7 +62,7 @@ export default async function TopLevelLoginPage({
         <div className="mt-6">
           <LoginForm
             locale={safeLocale}
-            dict={dict}
+            authDict={dict.auth}
             databaseConfigured={isDatabaseConfigured()}
             demoModeEnabled={isDemoModeEnabled()}
             redirectTo={next}

@@ -15,7 +15,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/types';
-import { getDictionary } from '@/i18n/get-dictionary';
+import { invalidateClientSessionCache } from '@/lib/auth/client-session';
 
 const LOCAL_DEMO_ACCOUNTS = [
   { email: 'personal@viewora.demo', label: 'Personal (Free Plan)' },
@@ -47,19 +47,18 @@ function friendlyDestinationLabel(destination: string): string {
 
 export function LoginForm({
   locale,
-  dict: providedDict,
+  authDict,
   databaseConfigured,
   demoModeEnabled,
   redirectTo,
 }: {
   locale: Locale;
-  dict?: Dictionary;
+  authDict: Dictionary['auth'];
   databaseConfigured: boolean;
   demoModeEnabled: boolean;
   redirectTo?: string;
 }) {
-  const dict = providedDict ?? getDictionary(locale);
-  const t = dict.auth;
+  const t = authDict;
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -88,6 +87,7 @@ export function LoginForm({
         setError(json.error ?? `Sign in failed (HTTP ${res.status}).`);
         return;
       }
+      invalidateClientSessionCache();
       router.push(destination);
       router.refresh();
     } catch {

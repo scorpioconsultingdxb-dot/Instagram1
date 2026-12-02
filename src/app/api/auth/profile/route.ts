@@ -21,12 +21,15 @@ export async function GET() {
     loadWorkspaceUsageStats(user.id),
   ]);
 
-  return NextResponse.json({
-    ok: true,
-    profile,
-    usage,
-    memberSince: user.createdAt,
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      profile,
+      usage,
+      memberSince: user.createdAt,
+    },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
 }
 
 export async function PATCH(request: NextRequest) {

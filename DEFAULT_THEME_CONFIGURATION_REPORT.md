@@ -93,3 +93,21 @@ Verified against a local production build (`npx next start -H 127.0.0.1 -p 3099`
 - External providers (`PROVIDER_APIFY_ENABLED`, `PROVIDER_GEMINI_ENABLED`, `PROVIDER_META_ENABLED`, `PROVIDER_AUTHORIZED_INSIGHTS_ENABLED`, `PROVIDER_LICENSED_THIRD_PARTY_ENABLED`, `PROVIDER_PUBLIC_DATASET_ENABLED`, `PROVIDER_RESEND_ENABLED`): **Unchanged / Disabled**.
 - Payments (`PAYMENTS_ENABLED=false`), Public Registration (`PUBLIC_REGISTRATION_ENABLED=false`), Email Delivery (`EMAIL_NOTIFICATIONS_ENABLED=false`): **Unchanged / Disabled**.
 - Production Deployment: **Not initiated** — changes are fully verified locally and ready for the next owner-approved deployment once the official domain purchase is completed.
+
+
+---
+
+## Phase 9 (Stage 84) Visual Consistency, Contrast & Re-Verification Addendum (2026-12-02)
+
+During Phase 9, the Default Light Mode and manual Dark Mode implementation was audited across all 5 supported locales (`en`, `pt-BR`, `es`, `fr`, `de`) and 6 viewports (`375px` to `1920px`) with OS Dark Mode emulated (`prefers-color-scheme: dark`):
+
+1. **WCAG AA+ Light & Dark Contrast Fixes:**
+   - Upgraded low-contrast secondary pills (`bg-slate-100 text-[#64748B]` → `text-slate-700`, contrast `10.2:1`) on Homepage, Free Tools Directory, and Pricing tier badges.
+   - Upgraded cyan accent labels (`text-[#0891B2]` → `text-cyan-700`, contrast `4.77:1`) across Homepage, `WorkspaceAnalyticsPreview`, and `ToolWorkspace`.
+   - Upgraded active Annual billing discount pill (`bg-white/20` on `#7957FF` → `bg-[#4C2AC7] text-white`, contrast `7.3:1`) in `PricingExperience.tsx`.
+   - Upgraded emerald provenance badge (`text-[#009966]` → `text-emerald-700`, contrast `5.46:1`).
+   - Result: Automated Lighthouse Accessibility reached **`100 / 100`** on Homepage, Tools Directory, Engagement Calculator, Pricing, and Login (Desktop & Mobile).
+2. **Pre-Hydration `<html lang>` Sync Without Breaking Default Light Mode:**
+   - Guarded `typeof location !== 'undefined' && location.pathname` inside `THEME_INIT_SCRIPT` (`src/lib/theme/resolve.ts`) so locale synchronization never interferes with Light Mode enforcement or sandboxed tests (`theme.test.ts` 5/5 passing, `phase9-optimization.test.ts` 6/6 passing).
+3. **Expanded Visual Verification Screenshots (`docs/screenshots/phase9/`):**
+   - Captured 20 Light & Dark Desktop (`1440px`) and Mobile (`390px`) screenshots across Homepage, Free Tools, Calculator, Pricing, and Login; confirmed `isDark: false` on first load under emulated OS Dark Mode across `/en`, `/pt-BR`, `/es`, `/fr`, and `/de` with `0` console errors.

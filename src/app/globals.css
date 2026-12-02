@@ -214,3 +214,9 @@ html.dark {
   backdrop-filter: blur(12px);
   border: 1px solid var(--border-subtle);
 }
+
+/* Defer off-screen style/layout computation for below-the-fold landing sections */
+.viewora-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 520px;
+}

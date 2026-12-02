@@ -5,7 +5,6 @@ import { Check, CheckCircle2, Info, Loader2, Minus, ShieldAlert, Sparkles } from
 import { useState } from 'react';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/types';
-import { getDictionary } from '@/i18n/get-dictionary';
 import type {
   BillingInterval,
   FeatureKey,
@@ -18,19 +17,18 @@ import { MembershipBadge } from '@/components/ui/Primitives';
 
 export function PricingExperience({
   locale,
-  dict: providedDict,
+  pricingDict,
   plans,
   paymentsEnabled,
   currentPlanCode,
 }: {
   locale: Locale;
-  dict?: Dictionary;
+  pricingDict: Dictionary['pricing'];
   plans: PlanDefinition[];
   paymentsEnabled: boolean;
   currentPlanCode?: PlanCode | null;
 }) {
-  const dict = providedDict ?? getDictionary(locale);
-  const t = dict.pricing;
+  const t = pricingDict;
   const [interval, setInterval] = useState<BillingInterval>('annual');
   const [selectedNotice, setSelectedNotice] = useState<string | null>(null);
   const [submittingCode, setSubmittingCode] = useState<string | null>(null);
@@ -125,7 +123,7 @@ export function PricingExperience({
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                       active
-                        ? 'bg-white/20 text-white'
+                        ? 'bg-[#4C2AC7] text-white'
                         : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-[#34D399]'
                     }`}
                   >
@@ -192,7 +190,7 @@ export function PricingExperience({
                       {t.recommendedBadge}
                     </span>
                   ) : (
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-[#64748B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-700 dark:bg-[#0F172A] dark:text-[#94A3B8]">
                       {plan.targetSegment}
                     </span>
                   )}

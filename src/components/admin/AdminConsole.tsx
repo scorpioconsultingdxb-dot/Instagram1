@@ -184,6 +184,9 @@ export function AdminConsole({
   const [userSearch, setUserSearch] = useState('');
   const [userPlanFilter, setUserPlanFilter] = useState<'all' | PlanCode>('all');
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | UserRole>('all');
+  const [userPage, setUserPage] = useState(1);
+  const [auditPage, setAuditPage] = useState(1);
+  const PAGE_SIZE = 25;
   const [detailUser, setDetailUser] = useState<SessionUser | null>(null);
   const [revokeSessionsTarget, setRevokeSessionsTarget] = useState<SessionUser | null>(null);
   const [suspendTarget, setSuspendTarget] = useState<SessionUser | null>(null);
@@ -329,15 +332,25 @@ export function AdminConsole({
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
+    return users.filter((u) => {
+      if (userPlanFilter !== 'all' && u.planCode !== userPlanFilter) return false;
+      if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
+      if (!q) return true;
+      return (
         u.email.toLowerCase().includes(q) ||
         u.fullName.toLowerCase().includes(q) ||
         u.role.toLowerCase().includes(q) ||
         u.planCode.toLowerCase().includes(q)
-    );
-  }, [users, userSearch]);
+      );
+    });
+  }, [users, userSearch, userPlanFilter, userRoleFilter]);
+
+  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
+  const safeUserPage = Math.min(userPage, totalUserPages);
+  const pagedUsers = useMemo(
+    () => filteredUsers.slice((safeUserPage - 1) * PAGE_SIZE, safeUserPage * PAGE_SIZE),
+    [filteredUsers, safeUserPage]
+  );
 
   const filteredTickets = useMemo(() => {
     if (ticketFilter === 'all') return tickets;
@@ -354,6 +367,13 @@ export function AdminConsole({
         a.targetId.toLowerCase().includes(q)
     );
   }, [auditLogs, auditSearch]);
+
+  const totalAuditPages = Math.max(1, Math.ceil(filteredAudits.length / PAGE_SIZE));
+  const safeAuditPage = Math.min(auditPage, totalAuditPages);
+  const pagedAudits = useMemo(
+    () => filteredAudits.slice((safeAuditPage - 1) * PAGE_SIZE, safeAuditPage * PAGE_SIZE),
+    [filteredAudits, safeAuditPage]
+  );
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -530,10 +550,7 @@ export function AdminConsole({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-[#263047]">
-                  {filteredUsers
-                    .filter((u) => (userPlanFilter === 'all' ? true : u.planCode === userPlanFilter))
-                    .filter((u) => (userRoleFilter === 'all' ? true : u.role === userRoleFilter))
-                    .map((u) => (
+                  {pagedUsers.map((u) => (
                     <tr key={u.id}>
                       <td className="py-3 pr-4">
                         <span className="block font-semibold text-[#0F172A] dark:text-white">
@@ -664,6 +681,36 @@ export function AdminConsole({
                 </tbody>
               </table>
             </div>
+
+            {totalUserPages > 1 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <span>
+                  Showing {(safeUserPage - 1) * PAGE_SIZE + 1}–
+                  {Math.min(safeUserPage * PAGE_SIZE, filteredUsers.length)} of {filteredUsers.length} accounts
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safeUserPage <= 1}
+                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold disabled:opacity-40 dark:border-[#263047]"
+                  >
+                    Previous
+                  </button>
+                  <span className="tabular-nums">
+                    Page {safeUserPage} / {totalUserPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeUserPage >= totalUserPages}
+                    onClick={() => setUserPage((p) => Math.min(totalUserPages, p + 1))}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold disabled:opacity-40 dark:border-[#263047]"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
             {overrideTarget ? (
               <div className="rounded-2xl border border-violet-200 bg-violet-50/40 p-4 text-xs dark:border-[#263047] dark:bg-[#192337]/60">
@@ -3056,13 +3103,16 @@ export function AdminConsole({
               <input
                 type="search"
                 value={auditSearch}
-                onChange={(e) => setAuditSearch(e.target.value)}
+                onChange={(e) => {
+                  setAuditSearch(e.target.value);
+                  setAuditPage(1);
+                }}
                 aria-label="Filter audit logs"
                 placeholder="Filter by action, actor, target…"
                 className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs sm:w-64 dark:border-[#263047] dark:bg-[#0F172A] dark:text-white"
               />
             </div>
-            {filteredAudits.map((log) => (
+            {pagedAudits.map((log) => (
               <div
                 key={log.id}
                 className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-[#263047] dark:bg-[#0F172A]"
@@ -3080,6 +3130,35 @@ export function AdminConsole({
                 </p>
               </div>
             ))}
+            {totalAuditPages > 1 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-700 dark:text-slate-300">
+                <span>
+                  Showing {(safeAuditPage - 1) * PAGE_SIZE + 1}–
+                  {Math.min(safeAuditPage * PAGE_SIZE, filteredAudits.length)} of {filteredAudits.length} events
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safeAuditPage <= 1}
+                    onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold disabled:opacity-40 dark:border-[#263047]"
+                  >
+                    Previous
+                  </button>
+                  <span className="tabular-nums">
+                    Page {safeAuditPage} / {totalAuditPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeAuditPage >= totalAuditPages}
+                    onClick={() => setAuditPage((p) => Math.min(totalAuditPages, p + 1))}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold disabled:opacity-40 dark:border-[#263047]"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

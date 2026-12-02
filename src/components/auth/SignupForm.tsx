@@ -16,8 +16,8 @@ import {
 import { useState, type FormEvent } from 'react';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/types';
-import { getDictionary } from '@/i18n/get-dictionary';
 import type { CustomerSegment } from '@/lib/entitlements/types';
+import { invalidateClientSessionCache } from '@/lib/auth/client-session';
 
 function safeClientRedirect(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -30,7 +30,7 @@ function safeClientRedirect(raw: string | undefined): string | null {
 
 export function SignupForm({
   locale,
-  dict: providedDict,
+  authDict,
   initialHandle,
   initialSegment = 'personal',
   redirectTo,
@@ -38,15 +38,14 @@ export function SignupForm({
   demoModeEnabled,
 }: {
   locale: Locale;
-  dict?: Dictionary;
+  authDict: Dictionary['auth'];
   initialHandle?: string;
   initialSegment?: CustomerSegment;
   redirectTo?: string;
   databaseConfigured: boolean;
   demoModeEnabled: boolean;
 }) {
-  const dict = providedDict ?? getDictionary(locale);
-  const t = dict.auth;
+  const t = authDict;
   const router = useRouter();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -131,6 +130,7 @@ export function SignupForm({
         return;
       }
 
+      invalidateClientSessionCache();
       if (safeNext) {
         router.push(safeNext);
       } else if (runOnboarding) {

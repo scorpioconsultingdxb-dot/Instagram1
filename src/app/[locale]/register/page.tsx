@@ -65,7 +65,7 @@ export default async function RegisterPage({
         <div className="mt-6">
           <SignupForm
             locale={safeLocale}
-            dict={dict}
+            authDict={dict.auth}
             initialHandle={handle}
             initialSegment={safeSegment}
             redirectTo={next}

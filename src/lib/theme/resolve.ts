@@ -35,9 +35,11 @@ export function isExplicitThemeValue(raw: unknown): raw is ExplicitTheme {
 export const THEME_INIT_SCRIPT = `
 (function() {
   try {
-    var seg = (location.pathname.split('/')[1] || '');
-    if (seg === 'en' || seg === 'pt-BR' || seg === 'es' || seg === 'fr' || seg === 'de') {
-      document.documentElement.lang = seg;
+    if (typeof location !== 'undefined' && location.pathname) {
+      var seg = (location.pathname.split('/')[1] || '');
+      if (seg === 'en' || seg === 'pt-BR' || seg === 'es' || seg === 'fr' || seg === 'de') {
+        document.documentElement.lang = seg;
+      }
     }
     var stored = localStorage.getItem('${THEME_STORAGE_KEY}');
     if (stored === 'dark') {

@@ -21,7 +21,7 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import type { CustomerSegment } from '@/lib/entitlements/types';
 import type { CustomerGoal, OnboardingSegment, PersonalProfilePrefs } from '@/lib/auth/profile-prefs';
 import { useTheme, type ThemePreference } from '@/components/theme/ThemeProvider';
@@ -146,7 +146,7 @@ function getSegmentConfig(id: OnboardingSegment) {
   return SEGMENT_OPTIONS.find((o) => o.id === id) ?? SEGMENT_OPTIONS[0]!;
 }
 
-export default function OnboardingPage() {
+function OnboardingPageContent() {
   const params = useParams<{ locale: string }>();
   const searchParams = useSearchParams();
   const locale = params?.locale || 'en';
@@ -703,5 +703,19 @@ export default function OnboardingPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function OnboardingPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+          <div className="viewora-card-elevated h-96 animate-pulse rounded-3xl p-8" />
+        </div>
+      }
+    >
+      <OnboardingPageContent />
+    </Suspense>
   );
 }

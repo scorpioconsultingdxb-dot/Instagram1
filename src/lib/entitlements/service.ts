@@ -124,15 +124,36 @@ export function getUserEntitlementOverrides(userId: string): EntitlementOverride
   return all[userId] ?? [];
 }
 
+let cachedPlansEntry: { plans: PlanDefinition[]; expiresAt: number } | null = null;
+const PLANS_CACHE_TTL_MS = 30_000;
+
+export function invalidateConfiguredPlansCache(): void {
+  cachedPlansEntry = null;
+}
+
 /**
- * Independent PostgreSQL (Prisma) plan loader with safe static catalog fallback.
+ * Independent PostgreSQL (Prisma) plan loader with short-TTL server micro-cache
+ * and safe static catalog fallback.
  * Never performs local filesystem I/O in production when PostgreSQL is unavailable.
  */
 export async function loadConfiguredPlans(): Promise<PlanDefinition[]> {
   if (isDatabaseConfigured()) {
+    const now = Date.now();
+    if (cachedPlansEntry && cachedPlansEntry.expiresAt > now) {
+      return cachedPlansEntry.plans.map((p) => ({
+        ...p,
+        entitlements: { ...p.entitlements },
+      }));
+    }
     try {
       const plans = await loadDbPlans();
-      if (plans.length > 0) return plans;
+      if (plans.length > 0) {
+        cachedPlansEntry = {
+          plans: plans.map((p) => ({ ...p, entitlements: { ...p.entitlements } })),
+          expiresAt: now + PLANS_CACHE_TTL_MS,
+        };
+        return plans;
+      }
     } catch {
       // Fall back to static reviewed catalog for public pricing display if DB is unreachable
     }
@@ -150,6 +171,7 @@ export async function persistConfiguredPlan(
     annualDiscount?: number;
   }
 ): Promise<PlanDefinition | null> {
+  invalidateConfiguredPlansCache();
   if (isDatabaseConfigured()) {
     return persistDbPlanUpdate(planCode, patch);
   }
@@ -163,6 +185,7 @@ export async function persistPlanEntitlement(
   enabled: boolean,
   numericLimit: number | null
 ): Promise<boolean> {
+  invalidateConfiguredPlansCache();
   if (isDatabaseConfigured()) {
     return persistDbPlanEntitlement(planCode, featureKey, enabled, numericLimit);
   }

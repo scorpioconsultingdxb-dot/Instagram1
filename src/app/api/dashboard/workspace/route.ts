@@ -112,7 +112,10 @@ export async function GET() {
     }
     const defaultWs = user.segment === 'agency' ? 'Primary Agency HQ' : 'Personal Workspace';
     const workspace = await loadUserWorkspaceState(user.id, defaultWs);
-    return NextResponse.json({ ok: true, workspace });
+    return NextResponse.json(
+      { ok: true, workspace },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch {
     return NextResponse.json(
       { ok: false, error: 'Database service is temporarily unavailable.' },

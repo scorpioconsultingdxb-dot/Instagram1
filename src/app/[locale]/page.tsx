@@ -63,7 +63,7 @@ export default async function HomePage({
   const sampleHandles = getDemoFixtureUsernames();
   const plans = configuredPlans.filter((p) => p.isActive);
   const liveProvidersActive = providerHealth.some(
-    (p) => p.providerKind !== 'demo_fixture' && p.status === 'operational'
+    (p) => p.providerKind !== 'demo_fixture' && p.status === 'healthy'
   );
 
   const faqItems: FaqItem[] = [
@@ -237,7 +237,7 @@ export default async function HomePage({
         </div>
 
         {/* TIER 1 — 12 Free Tools Grid */}
-        <section id="free-tools" className="mt-20 scroll-mt-24">
+        <section id="free-tools" className="viewora-cv-auto mt-20 scroll-mt-24">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-emerald-700 uppercase dark:text-[#34D399]">
@@ -288,7 +288,7 @@ export default async function HomePage({
         </section>
 
         {/* Workflow Architecture & Core Capabilities */}
-        <section className="mt-20 grid gap-6 lg:grid-cols-3">
+        <section className="viewora-cv-auto mt-20 grid gap-6 lg:grid-cols-3">
           <div className="viewora-card rounded-2xl p-6">
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-[#6941EF] dark:bg-violet-950/60 dark:text-[#A99AFF]">
               <Layers className="h-5 w-5" aria-hidden="true" />
@@ -343,7 +343,7 @@ export default async function HomePage({
         </section>
 
         {/* Customer Segments */}
-        <section className="mt-20">
+        <section className="viewora-cv-auto mt-20">
           <div className="text-center">
             <h2 className="font-display text-2xl font-extrabold text-[#0F172A] sm:text-3xl dark:text-[#F8FAFC]">
               {dict.home.segmentsTitle}
@@ -490,7 +490,7 @@ export default async function HomePage({
         </section>
 
         {/* Data Transparency & Live Provider Architecture */}
-        <section className="viewora-card mt-16 rounded-2xl p-6">
+        <section className="viewora-card viewora-cv-auto mt-16 rounded-2xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-[#6941EF] dark:text-[#A99AFF]" aria-hidden="true" />
@@ -537,7 +537,7 @@ export default async function HomePage({
         </section>
 
         {/* Personal Dashboard & Digital HQ Preview */}
-        <section className="viewora-card mt-16 overflow-hidden rounded-3xl p-6 sm:p-8">
+        <section className="viewora-card viewora-cv-auto mt-16 overflow-hidden rounded-3xl p-6 sm:p-8">
           <div className="grid items-center gap-6 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#6941EF] uppercase dark:text-[#A99AFF]">
@@ -593,10 +593,10 @@ export default async function HomePage({
         </section>
 
         {/* Educational Guides & Resource Center Preview */}
-        <section className="mt-16">
+        <section className="viewora-cv-auto mt-16">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#0891B2] uppercase dark:text-[#22D3EE]">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-cyan-700 uppercase dark:text-[#22D3EE]">
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 Educational Intelligence Center
               </div>
@@ -666,7 +666,7 @@ export default async function HomePage({
         </section>
 
         {/* Honest Interactive FAQ Accordion */}
-        <section className="mt-16">
+        <section className="viewora-cv-auto mt-16">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <h2 className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
               Frequently Asked Questions
@@ -682,7 +682,7 @@ export default async function HomePage({
         </section>
 
         {/* Final Conversion Banner */}
-        <section className="mt-16 overflow-hidden rounded-3xl bg-gradient-to-br from-[#080D19] via-[#131C2E] to-[#1E1B4B] p-8 text-center text-white shadow-xl sm:p-12">
+        <section className="viewora-cv-auto mt-16 overflow-hidden rounded-3xl bg-gradient-to-br from-[#080D19] via-[#131C2E] to-[#1E1B4B] p-8 text-center text-white shadow-xl sm:p-12">
           <h2 className="font-display text-2xl font-extrabold sm:text-4xl">
             See beyond surface metrics.
           </h2>

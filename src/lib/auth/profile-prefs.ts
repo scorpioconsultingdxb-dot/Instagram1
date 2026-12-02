@@ -86,7 +86,10 @@ export const profilePatchSchema = z.object({
   customCoverUrl: safeInternalMediaUrlSchema.optional(),
   customCoverKey: z.string().max(180).optional(),
   preferredLocale: z.enum(['en', 'pt-BR', 'es', 'de', 'fr']).optional(),
-  themePreference: z.enum(['light', 'dark', 'system']).optional(),
+  themePreference: z
+    .enum(['light', 'dark', 'system'])
+    .transform((v): 'light' | 'dark' => (v === 'dark' ? 'dark' : 'light'))
+    .optional(),
   accentPreset: z.enum(['violet', 'cyan', 'emerald', 'indigo']).optional(),
   timezone: z.string().trim().min(2).max(60).optional(),
   defaultDateRange: z.enum(['7d', '30d', '90d', 'all']).optional(),
@@ -152,7 +155,7 @@ export interface PersonalProfilePrefs {
   customCoverUrl: string;
   customCoverKey: string;
   preferredLocale: 'en' | 'pt-BR' | 'es' | 'de' | 'fr';
-  themePreference: 'light' | 'dark' | 'system';
+  themePreference: 'light' | 'dark';
   accentPreset: 'violet' | 'cyan' | 'emerald' | 'indigo';
   timezone: string;
   defaultDateRange: '7d' | '30d' | '90d' | 'all';
@@ -213,7 +216,7 @@ export function createDefaultProfilePrefs(): PersonalProfilePrefs {
     customCoverUrl: '',
     customCoverKey: '',
     preferredLocale: 'en',
-    themePreference: 'system',
+    themePreference: 'light',
     accentPreset: 'violet',
     timezone: 'UTC',
     defaultDateRange: '30d',

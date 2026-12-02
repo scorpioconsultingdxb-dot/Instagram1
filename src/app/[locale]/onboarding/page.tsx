@@ -528,8 +528,8 @@ export default function OnboardingPage() {
                   <p className="text-xs font-semibold text-[#0F172A] dark:text-slate-200">
                     Appearance Mode
                   </p>
-                  <div className="mt-2 grid grid-cols-3 gap-2">
-                    {(['light', 'dark', 'system'] as ThemePreference[]).map((mode) => (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {(['light', 'dark'] as ThemePreference[]).map((mode) => (
                       <button
                         key={mode}
                         type="button"
@@ -541,7 +541,7 @@ export default function OnboardingPage() {
                             : 'border-slate-200 bg-white text-[#64748B] hover:border-[#7957FF]/40 dark:border-[#263047] dark:bg-[#0F172A] dark:text-[#94A3B8]'
                         }`}
                       >
-                        {mode}
+                        {mode === 'light' ? 'Light (Default)' : 'Dark'}
                       </button>
                     ))}
                   </div>

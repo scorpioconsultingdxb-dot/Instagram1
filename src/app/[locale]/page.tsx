@@ -29,7 +29,7 @@ import { ProfileSearchExperience } from '@/components/search/ProfileSearchExperi
 import { WorkspaceAnalyticsPreview } from '@/components/home/WorkspaceAnalyticsPreview';
 import { HomeFaqAccordion, type FaqItem } from '@/components/home/HomeFaqAccordion';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 300;
 
 export async function generateMetadata({
   params,
@@ -56,9 +56,15 @@ export default async function HomePage({
   const { locale } = await params;
   const safeLocale: Locale = isSupportedLocale(locale) ? locale : DEFAULT_LOCALE;
   const dict = getDictionary(safeLocale);
-  const providerHealth = await defaultProviderRegistry.checkAllHealth().catch(() => []);
+  const [providerHealth, configuredPlans] = await Promise.all([
+    defaultProviderRegistry.checkAllHealth().catch(() => []),
+    loadConfiguredPlans().catch(() => INITIAL_PLANS),
+  ]);
   const sampleHandles = getDemoFixtureUsernames();
-  const plans = (await loadConfiguredPlans().catch(() => INITIAL_PLANS)).filter((p) => p.isActive);
+  const plans = configuredPlans.filter((p) => p.isActive);
+  const liveProvidersActive = providerHealth.some(
+    (p) => p.providerKind !== 'demo_fixture' && p.status === 'operational'
+  );
 
   const faqItems: FaqItem[] = [
     {
@@ -132,13 +138,22 @@ export default async function HomePage({
           <div className="mt-8">
             <ProfileSearchExperience
               locale={safeLocale}
-              dict={dict}
+              dict={{
+                home: {
+                  searchPlaceholder: dict.home.searchPlaceholder,
+                  searchButton: dict.home.searchButton,
+                },
+                provenance: dict.provenance,
+              }}
               sampleHandles={sampleHandles}
             />
           </div>
 
           <p className="mt-3 text-xs text-[#64748B] dark:text-[#94A3B8]">
             {dict.home.firstSearchNote}
+            {!liveProvidersActive
+              ? ' Live Instagram data providers are currently disabled during pre-launch; deterministic calculators and clearly labeled demo previews are available.'
+              : ''}
           </p>
 
           {/* Clear Three-Tier Product Ladder Anchors */}
@@ -163,7 +178,7 @@ export default async function HomePage({
               href="#professional-analytics"
               className="viewora-card group rounded-2xl p-4 transition hover:border-[#7957FF]/60"
             >
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-[#0891B2] uppercase dark:text-[#22D3EE]">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-cyan-700 uppercase dark:text-[#22D3EE]">
                 <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
                 2. Professional Analytics
               </span>
@@ -218,7 +233,7 @@ export default async function HomePage({
 
         {/* TIER 2 — Interactive Professional Analytics Preview */}
         <div id="professional-analytics" className="scroll-mt-24">
-          <WorkspaceAnalyticsPreview locale={safeLocale} dict={dict} />
+          <WorkspaceAnalyticsPreview locale={safeLocale} dict={{ provenance: dict.provenance }} />
         </div>
 
         {/* TIER 1 — 12 Free Tools Grid */}
@@ -250,7 +265,7 @@ export default async function HomePage({
                 className="viewora-card group flex flex-col justify-between rounded-2xl p-5 transition hover:-translate-y-0.5 hover:border-[#7957FF]/60"
               >
                 <div>
-                  <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#64748B] uppercase dark:bg-[#0F172A] dark:text-[#94A3B8]">
+                  <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-slate-700 uppercase dark:bg-[#0F172A] dark:text-[#94A3B8]">
                     {tool.category}
                   </span>
                   <h3 className="mt-3 font-display text-sm font-bold text-[#0F172A] group-hover:text-[#6941EF] dark:text-[#F8FAFC] dark:group-hover:text-[#A99AFF]">
@@ -372,7 +387,7 @@ export default async function HomePage({
                       <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-[#6941EF] dark:bg-violet-950/60 dark:text-[#A99AFF]">
                         <Icon className="h-5 w-5" aria-hidden="true" />
                       </div>
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-[#64748B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-[#0F172A] dark:text-[#94A3B8]">
                         {card.tier}
                       </span>
                     </div>

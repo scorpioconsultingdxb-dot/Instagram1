@@ -3,6 +3,7 @@ import { ArrowRight, Calculator, Lock, ShieldCheck, Sparkles } from 'lucide-reac
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/types';
 import { FREE_TOOLS, type ToolDefinition } from '@/lib/tools/catalog';
+import { buildBreadcrumbJsonLd } from '@/lib/seo/metadata';
 import { Breadcrumbs, UpgradePreviewCard } from '@/components/ui/Primitives';
 import { ToolWorkspace } from '@/components/tools/ToolWorkspace';
 
@@ -97,11 +98,21 @@ export function ToolPageView({
     description: tool.seoDescription,
   };
 
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(locale, [
+    { name: dict.nav.home, path: '' },
+    { name: `12 ${dict.nav.tools}`, path: '/tools' },
+    { name: tool.name, path: `/${tool.slug}` },
+  ]);
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
 
       <Breadcrumbs
@@ -167,7 +178,13 @@ export function ToolPageView({
         <ToolWorkspace
           slug={tool.slug}
           locale={locale}
-          dict={dict}
+          dict={{
+            home: {
+              searchPlaceholder: dict.home.searchPlaceholder,
+              searchButton: dict.home.searchButton,
+            },
+            provenance: dict.provenance,
+          }}
           sampleHandles={sampleHandles}
         />
       </section>

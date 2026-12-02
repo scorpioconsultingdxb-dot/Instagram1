@@ -33,7 +33,23 @@ export default async function LocaleLayout({
       >
         Skip to main content
       </a>
-      <SiteHeader locale={typedLocale} dict={dict} />
+      <SiteHeader
+        locale={typedLocale}
+        dict={{
+          nav: dict.nav,
+          home: {
+            personalTitle: dict.home.personalTitle,
+            personalDesc: dict.home.personalDesc,
+            businessTitle: dict.home.businessTitle,
+            businessDesc: dict.home.businessDesc,
+            agencyTitle: dict.home.agencyTitle,
+            agencyDesc: dict.home.agencyDesc,
+          },
+          footer: {
+            dataTransparency: dict.footer.dataTransparency,
+          },
+        }}
+      />
       <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
         {children}
       </main>

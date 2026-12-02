@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { Locale } from '@/i18n/config';
-import type { Dictionary } from '@/i18n/types';
 import type { ToolSlug } from '@/lib/tools/catalog';
 import {
   analyzeBio,
@@ -28,7 +27,10 @@ import {
 import type { ProviderResponse, StoryAvailabilityData } from '@/lib/providers/types';
 import { ProvenanceBadge } from '@/components/ui/ProvenanceBadge';
 import { EmptyState, ErrorState, SkeletonCard } from '@/components/ui/Primitives';
-import { ProfileSearchExperience } from '@/components/search/ProfileSearchExperience';
+import {
+  ProfileSearchExperience,
+  type ProfileSearchDict,
+} from '@/components/search/ProfileSearchExperience';
 
 async function safeCopy(text: string): Promise<boolean> {
   try {
@@ -50,7 +52,7 @@ export function ToolWorkspace({
 }: {
   slug: ToolSlug;
   locale: Locale;
-  dict: Dictionary;
+  dict: ProfileSearchDict;
   sampleHandles: string[];
 }) {
   switch (slug) {
@@ -288,7 +290,7 @@ function StoryViewerWorkspace({
       {!loading && response?.ok && response.result?.data ? (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-[#263047] dark:bg-[#0F172A]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+            <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
               Story Source Status for @{response.result.data.username}
             </h3>
             <ProvenanceBadge dataClass="unavailable" labels={dict.provenance} />
@@ -393,7 +395,7 @@ function EngagementCalculatorWorkspace({ dict }: { dict: Dictionary }) {
         <>
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-[#263047] dark:bg-[#0F172A]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+              <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Engagement Breakdown · {result.rating}
               </h3>
               <div className="flex items-center gap-2">
@@ -517,7 +519,7 @@ function FollowerGrowthWorkspace({ dict }: { dict: Dictionary }) {
         <>
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-[#263047] dark:bg-[#0F172A]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+              <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Growth Velocity &amp; Milestone Estimate
               </h3>
               <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
@@ -638,7 +640,7 @@ function BioAnalyzerWorkspace({ dict }: { dict: Dictionary }) {
       ) : (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-[#263047] dark:bg-[#0F172A]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+            <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
               Bio Readiness Score: {result.score} / 100
             </h3>
             <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
@@ -769,7 +771,7 @@ function HashtagGeneratorWorkspace({ dict }: { dict: Dictionary }) {
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-[#263047] dark:bg-[#0F172A]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+              <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Balanced Hashtag Set ({tags.all.length} tags)
               </h3>
               <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
@@ -1017,7 +1019,7 @@ function InfluencerAnalyzerWorkspace({ dict }: { dict: Dictionary }) {
         <>
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-[#263047] dark:bg-[#0F172A]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+              <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Creator Evaluation Summary
               </h3>
               <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
@@ -1121,7 +1123,7 @@ function PostPerformanceWorkspace({ dict }: { dict: Dictionary }) {
         <>
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-[#263047] dark:bg-[#0F172A]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+              <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Post Diagnostics: {result.verdict}
               </h3>
               <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
@@ -1361,7 +1363,7 @@ function ContentIdeasWorkspace({ dict }: { dict: Dictionary }) {
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+            <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
               Structured Content Calendar Ideas ({ideas.length})
             </h3>
             <ProvenanceBadge dataClass="estimate" labels={dict.provenance} />
@@ -1381,7 +1383,7 @@ function ContentIdeasWorkspace({ dict }: { dict: Dictionary }) {
                     KPI: {idea.kpiFocus}
                   </span>
                 </div>
-                <h4 className="mt-2 font-display text-sm font-bold text-[#0F172A] dark:text-white">
+                <h3 className="mt-2 font-display text-sm font-bold text-[#0F172A] dark:text-white">
                   {idea.title}
                 </h4>
                 <p className="mt-1 text-xs italic text-[#64748B] dark:text-[#94A3B8]">

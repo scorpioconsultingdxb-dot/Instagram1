@@ -82,7 +82,7 @@ export function WorkspaceAnalyticsPreview({
   dict,
 }: {
   locale: Locale;
-  dict: Dictionary;
+  dict: { provenance: Dictionary['provenance'] };
 }) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const active = SHOWCASE_PROFILES[selectedIdx] ?? SHOWCASE_PROFILES[0]!;
@@ -170,7 +170,7 @@ export function WorkspaceAnalyticsPreview({
               <p className="mt-1 font-display text-xl font-extrabold tabular-nums text-[#0F172A] dark:text-[#F8FAFC]">
                 {active.followers}
               </p>
-              <p className="mt-0.5 text-[11px] font-semibold text-emerald-600 dark:text-[#34D399]">
+              <p className="mt-0.5 text-[11px] font-semibold text-emerald-700 dark:text-[#34D399]">
                 {active.growth6m} (6m demo)
               </p>
             </div>

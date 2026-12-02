@@ -198,7 +198,7 @@ model UserPreference {
   avatarPreset            String   @default("violet-cyan") @map("avatar_preset")
   avatarEmoji             String   @default("") @map("avatar_emoji")
   coverPreset             String   @default("aurora") @map("cover_preset")
-  themePreference         String   @default("system") @map("theme_preference")
+  themePreference         String   @default("light") @map("theme_preference")
   accentPreset            String   @default("violet") @map("accent_preset")
   timezone                String   @default("UTC")
   defaultDateRange        String   @default("30d") @map("default_date_range")

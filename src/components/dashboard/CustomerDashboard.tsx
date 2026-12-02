@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -57,18 +58,74 @@ import {
   UpgradePreviewCard,
 } from '@/components/ui/Primitives';
 import { triggerCommandPalette } from '@/components/command/CommandPalette';
-import { AnalyticsVisualizations } from './AnalyticsCharts';
-import { AiIntelligenceStudio } from './AiIntelligenceStudio';
-import { SavedProfilesModule } from './SavedProfilesModule';
-import { CompetitorStudio } from './CompetitorStudio';
-import { NotificationsSupportModule } from './NotificationsSupportModule';
-import { ActivityCalendarModule } from './ActivityCalendarModule';
-import { ReportsLibraryModule } from './ReportsLibraryModule';
-import { ResearchProModule } from './ResearchProModule';
-import { ReportBuilderModule } from './ReportBuilderModule';
-import { AgencyCollaborationModule } from './AgencyCollaborationModule';
-import { AutomationCenterModule } from './AutomationCenterModule';
-import { ReferralGrowthModule } from './ReferralGrowthModule';
+import { invalidateClientSessionCache } from '@/lib/auth/client-session';
+
+function DashboardModuleSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading workspace module"
+      className="viewora-card space-y-4 rounded-2xl p-6"
+    >
+      <div className="h-5 w-48 animate-pulse rounded-lg bg-slate-200 dark:bg-[#192337]" />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-[#0F172A]" />
+        <div className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-[#0F172A]" />
+        <div className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-[#0F172A]" />
+      </div>
+      <div className="h-44 animate-pulse rounded-xl bg-slate-100 dark:bg-[#0F172A]" />
+    </div>
+  );
+}
+
+const AnalyticsVisualizations = dynamic(
+  () => import('./AnalyticsCharts').then((m) => m.AnalyticsVisualizations),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const AiIntelligenceStudio = dynamic(
+  () => import('./AiIntelligenceStudio').then((m) => m.AiIntelligenceStudio),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const SavedProfilesModule = dynamic(
+  () => import('./SavedProfilesModule').then((m) => m.SavedProfilesModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const CompetitorStudio = dynamic(
+  () => import('./CompetitorStudio').then((m) => m.CompetitorStudio),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const NotificationsSupportModule = dynamic(
+  () => import('./NotificationsSupportModule').then((m) => m.NotificationsSupportModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const ActivityCalendarModule = dynamic(
+  () => import('./ActivityCalendarModule').then((m) => m.ActivityCalendarModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const ReportsLibraryModule = dynamic(
+  () => import('./ReportsLibraryModule').then((m) => m.ReportsLibraryModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const ResearchProModule = dynamic(
+  () => import('./ResearchProModule').then((m) => m.ResearchProModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const ReportBuilderModule = dynamic(
+  () => import('./ReportBuilderModule').then((m) => m.ReportBuilderModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const AgencyCollaborationModule = dynamic(
+  () => import('./AgencyCollaborationModule').then((m) => m.AgencyCollaborationModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const AutomationCenterModule = dynamic(
+  () => import('./AutomationCenterModule').then((m) => m.AutomationCenterModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
+const ReferralGrowthModule = dynamic(
+  () => import('./ReferralGrowthModule').then((m) => m.ReferralGrowthModule),
+  { loading: () => <DashboardModuleSkeleton /> }
+);
 
 export type DashboardTab =
   | 'overview'
@@ -325,6 +382,7 @@ export function CustomerDashboard({
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
+    invalidateClientSessionCache();
     router.push(`/${locale}`);
     router.refresh();
   };

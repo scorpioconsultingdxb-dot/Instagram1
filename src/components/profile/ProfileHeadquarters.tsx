@@ -196,11 +196,12 @@ export function ProfileHeadquarters({
     else root.removeAttribute('data-high-contrast');
   }, [reducedMotion, highContrast]);
 
-  // Hydrate theme & accent from account-owned server preferences in fresh sessions
+  // Hydrate explicit server preferences when localStorage has no explicit preference yet
   useEffect(() => {
     try {
-      if (!window.localStorage.getItem('viewora_theme') && initialPrefs.themePreference) {
-        setTheme(initialPrefs.themePreference);
+      const localTheme = window.localStorage.getItem('viewora_theme');
+      if ((!localTheme || localTheme === 'system') && initialPrefs.themePreference) {
+        setTheme(initialPrefs.themePreference, { persistRemote: false });
       }
       if (!window.localStorage.getItem('viewora_accent') && initialPrefs.accentPreset) {
         setAccent(initialPrefs.accentPreset);
@@ -882,7 +883,7 @@ export function ProfileHeadquarters({
                   Appearance Mode
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {(['light', 'dark', 'system'] as ThemePreference[]).map((mode) => (
+                  {(['light', 'dark'] as ThemePreference[]).map((mode) => (
                     <button
                       key={mode}
                       type="button"
@@ -894,7 +895,7 @@ export function ProfileHeadquarters({
                           : 'border-slate-200 text-[#64748B] dark:border-[#263047] dark:text-[#94A3B8]'
                       }`}
                     >
-                      {mode}
+                      {mode === 'light' ? 'Light (Default)' : 'Dark'}
                     </button>
                   ))}
                 </div>

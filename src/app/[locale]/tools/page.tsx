@@ -47,7 +47,7 @@ export default async function ToolsDirectoryPage({
       </div>
 
       <div className="mt-8">
-        <ToolsDirectoryClient locale={safeLocale} dict={dict} />
+        <ToolsDirectoryClient locale={safeLocale} toolsDict={dict.tools} />
       </div>
     </div>
   );

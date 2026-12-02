@@ -5,7 +5,6 @@ import { ArrowRight, Calculator, Lock, Search, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/types';
-import { getDictionary } from '@/i18n/get-dictionary';
 import { FREE_TOOLS, type ToolDefinition } from '@/lib/tools/catalog';
 import { EmptyState } from '@/components/ui/Primitives';
 
@@ -20,13 +19,12 @@ const CATEGORIES: Array<'All' | ToolDefinition['category']> = [
 
 export function ToolsDirectoryClient({
   locale,
-  dict: providedDict,
+  toolsDict,
 }: {
   locale: Locale;
-  dict?: Dictionary;
+  toolsDict: Dictionary['tools'];
 }) {
-  const dict = providedDict ?? getDictionary(locale);
-  const t = dict.tools;
+  const t = toolsDict;
   const [category, setCategory] = useState<'All' | ToolDefinition['category']>('All');
   const [modeFilter, setModeFilter] = useState<'all' | ToolDefinition['mode']>('all');
   const [query, setQuery] = useState('');
@@ -92,7 +90,7 @@ export function ToolsDirectoryClient({
                 className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   active
                     ? 'bg-[#7957FF] text-white shadow-xs'
-                    : 'bg-slate-100 text-[#64748B] hover:bg-slate-200 hover:text-[#0F172A] dark:bg-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#192337] dark:hover:text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-[#0F172A] dark:bg-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#192337] dark:hover:text-white'
                 }`}
               >
                 {categoryLabel(cat)}
@@ -175,7 +173,7 @@ export function ToolsDirectoryClient({
                     <span className="rounded-md bg-violet-50 px-2.5 py-0.5 text-[11px] font-bold text-[#6941EF] dark:bg-violet-950/60 dark:text-[#A99AFF]">
                       {categoryLabel(tool.category)}
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-[#64748B] dark:border-[#263047] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:border-[#263047] dark:bg-[#0F172A] dark:text-[#94A3B8]">
                       <BadgeIcon className="h-3 w-3" aria-hidden="true" />
                       {badge.text}
                     </span>

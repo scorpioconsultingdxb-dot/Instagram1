@@ -215,6 +215,7 @@ export async function registerUserWithWorkspace(
         data: {
           userId: user.id,
           workspaceName: 'Personal Workspace',
+          themePreference: 'light',
         },
       });
 

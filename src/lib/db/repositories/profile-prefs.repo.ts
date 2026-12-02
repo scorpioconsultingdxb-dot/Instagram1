@@ -102,8 +102,7 @@ export async function getDbProfilePrefs(
           (user.preferredLocale as PersonalProfilePrefs['preferredLocale']) ??
           defaults.preferredLocale,
         themePreference:
-          (pref?.themePreference as PersonalProfilePrefs['themePreference']) ??
-          defaults.themePreference,
+          pref?.themePreference === 'dark' ? 'dark' : 'light',
         accentPreset:
           (pref?.accentPreset as PersonalProfilePrefs['accentPreset']) ?? defaults.accentPreset,
         timezone: pref?.timezone ?? defaults.timezone,
@@ -164,7 +163,9 @@ export async function saveDbProfilePrefs(
   if (patch.avatarPreset !== undefined) prefPatch.avatarPreset = patch.avatarPreset;
   if (patch.avatarEmoji !== undefined) prefPatch.avatarEmoji = patch.avatarEmoji;
   if (patch.coverPreset !== undefined) prefPatch.coverPreset = patch.coverPreset;
-  if (patch.themePreference !== undefined) prefPatch.themePreference = patch.themePreference;
+  if (patch.themePreference !== undefined) {
+    prefPatch.themePreference = patch.themePreference === 'dark' ? 'dark' : 'light';
+  }
   if (patch.accentPreset !== undefined) prefPatch.accentPreset = patch.accentPreset;
   if (patch.timezone !== undefined) prefPatch.timezone = patch.timezone;
   if (patch.defaultDateRange !== undefined) prefPatch.defaultDateRange = patch.defaultDateRange;
@@ -279,7 +280,7 @@ export async function saveDbProfilePrefs(
           avatarPreset: patch.avatarPreset ?? 'violet-cyan',
           avatarEmoji: patch.avatarEmoji ?? '',
           coverPreset: patch.coverPreset ?? 'aurora',
-          themePreference: patch.themePreference ?? 'system',
+          themePreference: patch.themePreference === 'dark' ? 'dark' : 'light',
           accentPreset: patch.accentPreset ?? 'violet',
           timezone: patch.timezone ?? 'UTC',
           defaultDateRange: patch.defaultDateRange ?? '30d',

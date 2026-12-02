@@ -47,6 +47,11 @@ function formatCompact(value: number | null): string {
   );
 }
 
+export interface ProfileSearchDict {
+  home: Pick<Dictionary['home'], 'searchPlaceholder' | 'searchButton'>;
+  provenance: Dictionary['provenance'];
+}
+
 export function ProfileSearchExperience({
   locale,
   dict,
@@ -54,7 +59,7 @@ export function ProfileSearchExperience({
   toolMode = 'homepage',
 }: {
   locale: Locale;
-  dict: Dictionary;
+  dict: ProfileSearchDict;
   sampleHandles: string[];
   toolMode?: 'homepage' | 'anonymous-viewer' | 'profile-analyzer';
 }) {
@@ -161,7 +166,7 @@ export function ProfileSearchExperience({
         <button
           type="button"
           onClick={() => void runSearch('private.sample', true)}
-          className="rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 font-mono text-xs text-[#64748B] transition hover:border-amber-400 dark:border-[#263047] dark:bg-[#0F172A] dark:text-[#94A3B8]"
+          className="rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 font-mono text-xs text-slate-700 transition hover:border-amber-400 dark:border-[#263047] dark:bg-[#0F172A] dark:text-[#94A3B8]"
         >
           @private.sample (private demo)
         </button>

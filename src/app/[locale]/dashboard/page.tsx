@@ -38,12 +38,16 @@ export async function generateMetadata({
 
 async function buildExplicitDemoPreviewProfiles(workspaceName: string): Promise<SavedProfileRecord[]> {
   const handles = ['viewora.studio', 'aurora.coffee', 'nordic.design'];
-  const list: SavedProfileRecord[] = [];
   const now = new Date().toISOString();
-  for (const handle of handles) {
-    const res = await defaultProviderRegistry.lookupPublicProfile(handle, {
-      allowDemoFallback: true,
-    });
+  const responses = await Promise.all(
+    handles.map((handle) =>
+      defaultProviderRegistry.lookupPublicProfile(handle, {
+        allowDemoFallback: true,
+      })
+    )
+  );
+  const list: SavedProfileRecord[] = [];
+  for (const res of responses) {
     if (res.data) {
       list.push({
         id: `demo-preview-${res.data.username}`,

@@ -5,33 +5,38 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { usePathname } from 'next/navigation';
+import { fetchClientSession } from '@/lib/auth/client-session';
+import {
+  ACCENT_STORAGE_KEY,
+  isExplicitThemeValue,
+  resolveExplicitTheme,
+  THEME_COOKIE_NAME,
+  THEME_STORAGE_KEY,
+  type AccentPreset,
+  type ExplicitTheme,
+  type LegacyThemeInput,
+} from '@/lib/theme/resolve';
 
-export type ThemePreference = 'light' | 'dark' | 'system';
-export type AccentPreset = 'violet' | 'cyan' | 'emerald' | 'indigo';
+export type ThemePreference = ExplicitTheme;
+export type { AccentPreset };
 
 interface ThemeContextValue {
   theme: ThemePreference;
-  resolvedTheme: 'light' | 'dark';
+  resolvedTheme: ExplicitTheme;
   accent: AccentPreset;
-  setTheme: (theme: ThemePreference) => void;
+  setTheme: (theme: LegacyThemeInput, options?: { persistRemote?: boolean }) => void;
   toggleTheme: () => void;
   setAccent: (accent: AccentPreset) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-const STORAGE_KEY = 'viewora_theme';
-const ACCENT_KEY = 'viewora_accent';
-
-function getSystemTheme(): 'light' | 'dark' {
-  if (typeof window === 'undefined') return 'light';
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function applyThemeClass(resolved: 'light' | 'dark') {
+function applyThemeClass(resolved: ExplicitTheme) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   if (resolved === 'dark') {
@@ -46,62 +51,185 @@ function applyAccentAttr(accent: AccentPreset) {
   document.documentElement.setAttribute('data-accent', accent);
 }
 
+function writeThemeCookie(theme: ExplicitTheme) {
+  if (typeof document === 'undefined') return;
+  try {
+    document.cookie = `${THEME_COOKIE_NAME}=${theme}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch {
+    // Ignore cookie errors in restricted contexts
+  }
+}
+
+function writeLocalTheme(theme: ExplicitTheme) {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage errors in private browsing
+  }
+  writeThemeCookie(theme);
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemePreference>('system');
-  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
+  // Always initialize identically on SSR and first client render to prevent hydration mismatch.
+  // The blocking inline head script applies `.dark` synchronously BEFORE first paint when explicitly selected.
+  const [theme, setThemeState] = useState<ThemePreference>('light');
+  const [resolvedTheme, setResolvedTheme] = useState<ExplicitTheme>('light');
   const [accent, setAccentState] = useState<AccentPreset>('violet');
+  const authenticatedUserIdRef = useRef<string | null>(null);
+  const lastSyncedUserIdRef = useRef<string | null>(null);
+  const pathname = usePathname();
 
+  const applyExplicitLocal = useCallback((next: ExplicitTheme, writeStorage: boolean) => {
+    setThemeState(next);
+    setResolvedTheme(next);
+    applyThemeClass(next);
+    if (writeStorage) {
+      writeLocalTheme(next);
+    }
+  }, []);
+
+  // 1. Hydrate local theme & accent (strictly explicit Light Mode default, no OS color-scheme inheritance)
   useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY) as ThemePreference | null;
-    const initial: ThemePreference =
-      stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
-    const resolved = initial === 'system' ? getSystemTheme() : initial;
-    setThemeState(initial);
-    setResolvedTheme(resolved);
-    applyThemeClass(resolved);
+    try {
+      const rawStored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      const initial = resolveExplicitTheme(rawStored);
+      // Normalize legacy 'system' value to explicit 'light'
+      applyExplicitLocal(initial, rawStored === 'system');
 
-    const storedAccent = window.localStorage.getItem(ACCENT_KEY) as AccentPreset | null;
-    if (
-      storedAccent === 'violet' ||
-      storedAccent === 'cyan' ||
-      storedAccent === 'emerald' ||
-      storedAccent === 'indigo'
-    ) {
-      setAccentState(storedAccent);
-      applyAccentAttr(storedAccent);
+      const storedAccent = window.localStorage.getItem(ACCENT_STORAGE_KEY) as AccentPreset | null;
+      if (
+        storedAccent === 'violet' ||
+        storedAccent === 'cyan' ||
+        storedAccent === 'emerald' ||
+        storedAccent === 'indigo'
+      ) {
+        setAccentState(storedAccent);
+        applyAccentAttr(storedAccent);
+      }
+    } catch {
+      applyExplicitLocal('light', false);
     }
 
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleMediaChange = () => {
-      const current = (window.localStorage.getItem(STORAGE_KEY) as ThemePreference | null) ?? 'system';
-      if (current === 'system') {
-        const next = media.matches ? 'dark' : 'light';
-        setResolvedTheme(next);
-        applyThemeClass(next);
+    // Keep open tabs synchronized when the user changes theme manually in another tab
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === THEME_STORAGE_KEY) {
+        const next = resolveExplicitTheme(event.newValue);
+        applyExplicitLocal(next, false);
+      } else if (
+        event.key === ACCENT_STORAGE_KEY &&
+        (event.newValue === 'violet' ||
+          event.newValue === 'cyan' ||
+          event.newValue === 'emerald' ||
+          event.newValue === 'indigo')
+      ) {
+        setAccentState(event.newValue);
+        applyAccentAttr(event.newValue);
       }
     };
 
-    media.addEventListener('change', handleMediaChange);
-    return () => media.removeEventListener('change', handleMediaChange);
-  }, []);
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [applyExplicitLocal]);
 
-  const setTheme = useCallback((next: ThemePreference) => {
-    setThemeState(next);
-    window.localStorage.setItem(STORAGE_KEY, next);
-    const resolved = next === 'system' ? getSystemTheme() : next;
-    setResolvedTheme(resolved);
-    applyThemeClass(resolved);
-  }, []);
+  // 2. Synchronize authenticated user preferences from PostgreSQL (cross-device & post-login)
+  useEffect(() => {
+    let cancelled = false;
+    const syncAuthenticatedTheme = async () => {
+      try {
+        const data = await fetchClientSession();
+        if (!data || cancelled) return;
+
+        if (!data.authenticated || !data.user?.id) {
+          authenticatedUserIdRef.current = null;
+          lastSyncedUserIdRef.current = null;
+          return;
+        }
+
+        const userId = data.user.id;
+        authenticatedUserIdRef.current = userId;
+
+        // Only apply remote preference once per authenticated session transition so manual toggles aren't overwritten
+        if (lastSyncedUserIdRef.current !== userId) {
+          lastSyncedUserIdRef.current = userId;
+          if (data.user.hasExplicitThemePreference && isExplicitThemeValue(data.user.themePreference)) {
+            applyExplicitLocal(data.user.themePreference, true);
+          } else {
+            // Authenticated user has no explicit preference stored yet: respect explicit local choice if any, otherwise default strictly to Light Mode
+            let rawLocal: string | null = null;
+            try {
+              rawLocal = window.localStorage.getItem(THEME_STORAGE_KEY);
+            } catch {
+              rawLocal = null;
+            }
+            const resolved = resolveExplicitTheme(rawLocal);
+            applyExplicitLocal(resolved, rawLocal === 'system');
+          }
+
+          if (
+            data.user.accentPreset === 'violet' ||
+            data.user.accentPreset === 'cyan' ||
+            data.user.accentPreset === 'emerald' ||
+            data.user.accentPreset === 'indigo'
+          ) {
+            setAccentState(data.user.accentPreset);
+            applyAccentAttr(data.user.accentPreset);
+            try {
+              window.localStorage.setItem(ACCENT_STORAGE_KEY, data.user.accentPreset);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } catch {
+        // Keep current local theme silently when offline or unauthenticated
+      }
+    };
+
+    void syncAuthenticatedTheme();
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname, applyExplicitLocal]);
+
+  const setTheme = useCallback(
+    (next: LegacyThemeInput, options?: { persistRemote?: boolean }) => {
+      const explicit = resolveExplicitTheme(next);
+      applyExplicitLocal(explicit, true);
+
+      const shouldPersistRemote = options?.persistRemote !== false;
+      if (shouldPersistRemote && authenticatedUserIdRef.current) {
+        void fetch('/api/auth/profile', {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ themePreference: explicit }),
+        }).catch(() => undefined);
+      }
+    },
+    [applyExplicitLocal]
+  );
 
   const toggleTheme = useCallback(() => {
-    const next: ThemePreference = resolvedTheme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
+    const next: ExplicitTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
+    setTheme(next, { persistRemote: true });
   }, [resolvedTheme, setTheme]);
 
   const setAccent = useCallback((next: AccentPreset) => {
     setAccentState(next);
-    window.localStorage.setItem(ACCENT_KEY, next);
+    try {
+      window.localStorage.setItem(ACCENT_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
     applyAccentAttr(next);
+    if (authenticatedUserIdRef.current) {
+      void fetch('/api/auth/profile', {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accentPreset: next }),
+      }).catch(() => undefined);
+    }
   }, []);
 
   return (

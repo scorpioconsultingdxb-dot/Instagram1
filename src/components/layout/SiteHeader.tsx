@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/types';
 import type { PlanCode } from '@/lib/entitlements/types';
+import { fetchClientSession } from '@/lib/auth/client-session';
 import { FREE_TOOLS } from '@/lib/tools/catalog';
 import { VieworaLogo } from '@/components/brand/VieworaLogo';
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher';
@@ -31,12 +32,26 @@ interface HeaderSessionSummary {
   isAdmin: boolean;
 }
 
+export interface SiteHeaderDict {
+  nav: Dictionary['nav'];
+  home: Pick<
+    Dictionary['home'],
+    | 'personalTitle'
+    | 'personalDesc'
+    | 'businessTitle'
+    | 'businessDesc'
+    | 'agencyTitle'
+    | 'agencyDesc'
+  >;
+  footer: Pick<Dictionary['footer'], 'dataTransparency'>;
+}
+
 export function SiteHeader({
   locale,
   dict,
 }: {
   locale: Locale;
-  dict: Dictionary;
+  dict: SiteHeaderDict;
 }) {
   const pathname = usePathname() || `/${locale}`;
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -45,9 +60,8 @@ export function SiteHeader({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/auth/session', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { authenticated?: boolean; user?: HeaderSessionSummary } | null) => {
+    fetchClientSession()
+      .then((data) => {
         if (!active) return;
         if (data?.authenticated && data.user) {
           setSession(data.user);

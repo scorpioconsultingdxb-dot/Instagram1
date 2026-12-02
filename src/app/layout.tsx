@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
-import { headers } from 'next/headers';
-import { DEFAULT_LOCALE, isSupportedLocale } from '@/i18n/config';
+import { DEFAULT_LOCALE } from '@/i18n/config';
 import { getEnv } from '@/lib/env';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import { CookieConsentBanner } from '@/components/ui/CookieConsentBanner';
+import { THEME_INIT_SCRIPT } from '@/lib/theme/resolve';
 import './globals.css';
 
 const inter = Inter({
@@ -29,31 +29,14 @@ export const metadata: Metadata = {
     'Privacy-first social intelligence platform to explore legitimately accessible public Instagram content, analyze profile performance, and unlock transparent AI analytics.',
 };
 
-const THEME_INIT_SCRIPT = `
-(function() {
-  try {
-    var stored = localStorage.getItem('viewora_theme');
-    var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    var isDark = stored === 'dark' || ((!stored || stored === 'system') && prefersDark);
-    if (isDark) document.documentElement.classList.add('dark');
-    var acc = localStorage.getItem('viewora_accent');
-    if (acc) document.documentElement.setAttribute('data-accent', acc);
-  } catch (e) {}
-})();
-`;
-
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const headerList = await headers();
-  const headerLocale = headerList.get('x-viewora-locale') ?? DEFAULT_LOCALE;
-  const lang = isSupportedLocale(headerLocale) ? headerLocale : DEFAULT_LOCALE;
-
   return (
     <html
-      lang={lang}
+      lang={DEFAULT_LOCALE}
       className={`${inter.variable} ${plusJakarta.variable}`}
       suppressHydrationWarning
     >

@@ -87,5 +87,13 @@ export async function PATCH(request: NextRequest) {
     });
   }
 
+  if (parsed.data.themePreference) {
+    response.cookies.set('viewora_theme', parsed.data.themePreference, {
+      path: '/',
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: 'lax',
+    });
+  }
+
   return response;
 }

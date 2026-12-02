@@ -59,6 +59,7 @@ import {
 } from '@/components/ui/Primitives';
 import { triggerCommandPalette } from '@/components/command/CommandPalette';
 import { invalidateClientSessionCache } from '@/lib/auth/client-session';
+import { ModuleErrorBoundary } from '@/components/dashboard/ModuleErrorBoundary';
 
 function DashboardModuleSkeleton() {
   return (
@@ -1180,28 +1181,30 @@ export function CustomerDashboard({
             </div>
           ) : null}
 
-          {activeTab === 'profiles' ? (
-            <SavedProfilesModule
-              locale={locale}
-              dict={dict}
-              workspace={workspace}
-              trackedLimit={trackedLimitLabel}
-              initialHandle={initialSavedHandle}
-              onWorkspaceChange={(next) => {
-                setWorkspace(next);
-                if (!selectedUsername && next.savedProfiles[0]) {
-                  setSelectedUsername(next.savedProfiles[0].username);
-                }
-              }}
-              onInspectProfile={(handle) => {
-                setSelectedUsername(handle);
-                setActiveTab('analytics');
-              }}
-              onEnableDemoPreview={
-                demoPreviewAvailable ? () => void toggleDemoPreview(true) : undefined
-              }
-            />
-          ) : null}
+          {activeTab !== 'overview' ? (
+            <ModuleErrorBoundary key={activeTab} moduleName={activeTab}>
+              {activeTab === 'profiles' ? (
+                <SavedProfilesModule
+                  locale={locale}
+                  dict={dict}
+                  workspace={workspace}
+                  trackedLimit={trackedLimitLabel}
+                  initialHandle={initialSavedHandle}
+                  onWorkspaceChange={(next) => {
+                    setWorkspace(next);
+                    if (!selectedUsername && next.savedProfiles[0]) {
+                      setSelectedUsername(next.savedProfiles[0].username);
+                    }
+                  }}
+                  onInspectProfile={(handle) => {
+                    setSelectedUsername(handle);
+                    setActiveTab('analytics');
+                  }}
+                  onEnableDemoPreview={
+                    demoPreviewAvailable ? () => void toggleDemoPreview(true) : undefined
+                  }
+                />
+              ) : null}
 
           {activeTab === 'projects' ? (
             <ResearchProModule workspace={workspace} onWorkspaceChange={setWorkspace} />
@@ -1449,6 +1452,8 @@ export function CustomerDashboard({
                 })}
               </div>
             </div>
+          ) : null}
+            </ModuleErrorBoundary>
           ) : null}
         </div>
       </div>

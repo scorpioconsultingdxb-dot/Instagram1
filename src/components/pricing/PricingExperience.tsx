@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Check, CheckCircle2, Info, Loader2, Minus, ShieldAlert, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/types';
 import type {
@@ -14,6 +14,7 @@ import type {
 import { calculateIntervalPrice, FEATURE_LABELS, formatUsdCents } from '@/lib/entitlements/catalog';
 import { formatQuotaLimit } from '@/lib/entitlements/helpers';
 import { MembershipBadge } from '@/components/ui/Primitives';
+import { fetchClientSession } from '@/lib/auth/client-session';
 
 export function PricingExperience({
   locale,
@@ -29,12 +30,34 @@ export function PricingExperience({
   currentPlanCode?: PlanCode | null;
 }) {
   const t = pricingDict;
+  const [sessionPlanCode, setSessionPlanCode] = useState<PlanCode | null>(currentPlanCode ?? null);
   const [interval, setInterval] = useState<BillingInterval>('annual');
   const [selectedNotice, setSelectedNotice] = useState<string | null>(null);
   const [submittingCode, setSubmittingCode] = useState<string | null>(null);
   const [assistantProfiles, setAssistantProfiles] = useState<'1' | '5' | '15' | '50'>('5');
   const [assistantNeedsExports, setAssistantNeedsExports] = useState(false);
   const [assistantNeedsAgency, setAssistantNeedsAgency] = useState(false);
+
+  useEffect(() => {
+    if (currentPlanCode !== undefined && currentPlanCode !== null) {
+      setSessionPlanCode(currentPlanCode);
+      return;
+    }
+    let cancelled = false;
+    void fetchClientSession().then((data) => {
+      if (cancelled) return;
+      if (data?.authenticated && data.user?.planCode) {
+        setSessionPlanCode(data.user.planCode as PlanCode);
+      } else {
+        setSessionPlanCode(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPlanCode]);
+
+  const activePlanCode = currentPlanCode ?? sessionPlanCode;
 
   const recommendedPlanCode: PlanCode = assistantNeedsAgency
     ? 'agency'
@@ -165,7 +188,7 @@ export function PricingExperience({
           const calc = calculateIntervalPrice(plan, interval);
           const fullPeriodCostCents = plan.monthlyPriceCents * calc.months;
           const savingsCents = Math.max(0, fullPeriodCostCents - calc.billedTotalCents);
-          const isCurrent = currentPlanCode === plan.code;
+          const isCurrent = activePlanCode === plan.code;
 
           return (
             <article

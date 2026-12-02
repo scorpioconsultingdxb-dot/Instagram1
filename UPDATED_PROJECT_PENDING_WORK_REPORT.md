@@ -1,48 +1,52 @@
-# VIEWORA — Updated Project Pending Work Report (Post-Phase 9)
+# VIEWORA — Updated Project Pending Work Report (Post-Phase 9.1)
 
 **Date:** 2026-12-02  
-**Current Project Status:** **Pre-Launch Commercial Hold** (all engineering optimization & verification completed locally; live production remains on deployment `dpl_z7N1tq7AZKrfDJFLuZ6mCzvEsFzs` with all external paid providers disabled and `$0.00` spent).
+**Project Status:** **Pre-Launch Commercial Hold — Phase 9 & Phase 9.1 Local Optimization Accepted & Deployment-Ready**  
+**Live Production (Untouched):** `https://instagram1-beta.vercel.app` (`dpl_z7N1tq7AZKrfDJFLuZ6mCzvEsFzs`) — all external paid providers disabled, `$0.00` spent.
 
 ---
 
-## 1. Completed & Verified Engineering Foundation (Phases 1–9)
+## 1. Completed & Accepted Engineering Foundation (Phases 1–9.1)
 
-- Next.js `15.5.29` multilingual SaaS application (`en`, `pt-BR`, `es`, `fr`, `de`) with `323/323` statically/dynamically generated routes.
-- Independent Hosted Neon PostgreSQL `18.7` database with Row-Level Security (RLS) and restricted runtime role `viewora_app`.
-- Independent authentication, RBAC (`super_admin` through `user`), Personal Digital HQ, Customer Dashboard (code-split), 12 Free Instagram Tools, Competitor Studio, Report Builder, and Super Admin Console (with paginated users & immutable audit logs).
-- Apify & Google Gemini integrations built, hardened with distributed PostgreSQL spending reservations and kill switches, read-only verified (`$0.00` spent), and held strictly disabled (`PROVIDER_APIFY_ENABLED=false`, `PROVIDER_GEMINI_ENABLED=false`).
-- Default Light Mode across all 5 locales with manual Dark Mode toggle persisted locally and in PostgreSQL (`user_profiles.theme_preference`).
-- Phase 9 Performance, Accessibility, SEO & Competitive Excellence complete (`100` Desktop Lighthouse Perf/A11y/BP/SEO, `92–99` Mobile Lighthouse Perf, `29/29` test suites / `155/155` tests passing, `0` npm vulnerabilities).
+- **Application & Routing:** Next.js `15.5.29` multilingual SaaS (`en`, `pt-BR`, `es`, `fr`, `de`), `323/323` static/ISR/dynamic routes compiling cleanly in `9.9s`.
+- **Database & Security:** Hosted Neon PostgreSQL `18.7` (`viewora_app` restricted role, Row-Level Security), independent auth & RBAC, `private, no-store` cache lockdown on all private pages and APIs, admin-triggered ISR revalidation, and `0` npm vulnerabilities across all 401 packages.
+- **Performance, UX & Accessibility:**
+  - Lighthouse Desktop: **`100 / 100 / 100 / 100`** on `/en`, `/en/pricing`, `/en/tools`, and `/en/tools/instagram-engagement-calculator`.
+  - Lighthouse Mobile: **`91–97` Performance**, **`100` Accessibility**, **`100` Best Practices**, **`100` SEO** across Homepage, Pricing, Tools Directory, and Engagement Calculator (zero flagged audits).
+  - Responsive QA: **`0px` horizontal overflow across 96/96 route × viewport × theme checks** (`375px`–`1920px`, Light & Dark, all 5 languages — `/de` `768px` footer overflow resolved).
+  - Default Light Mode with manual Dark Mode persisted locally and in PostgreSQL (`user_profiles.theme_preference`) verified under emulated OS Dark Mode.
+  - Customer Dashboard code-split into `136 kB` initial First Load JS + 12 lazy on-demand modules (`7.5–43.0 KB` each) protected by `ModuleErrorBoundary`.
+- **Automated Verification:** **`30/30` test suites, `166/166` passing tests**, `0` TypeScript errors, `0` ESLint warnings/errors.
 
 ---
 
-## 2. Genuine Local Environment Blockers
+## 2. Known Minor Limitations & Local Environment Constraints
 
-| Blocker | Details | Mitigation / Status |
+| Item | Details | Impact / Next Action |
 |---|---|---|
-| **Local PostgreSQL 14.25 Execution on Windows** | Windows Smart App Control / WDAC blocks local `postgres.exe` spawning (`CreateProcess() error code 4551`). | Windows security protections intentionally left intact. Hosted Neon PostgreSQL (`db:hosted:health`) + repository/unit test suites provide full verification. |
-| **Minor `/de` Tablet-Only Overflow (`768px`)** | `11px` horizontal overflow exclusively on `/de` at `768px` (zero overflow on all other 53/54 route × viewport combinations). | Low-severity responsive polish item to tighten German tablet label spacing before commercial launch. |
+| **Local PostgreSQL `14.25` on Windows** | Blocked by Windows Smart App Control / WDAC (`CreateProcess() error code 4551`). | Windows security protections preserved untouched. Hosted Neon PostgreSQL (`db:hosted:health`) + repository/unit test suites provide full verification. |
+| **`/de` Desktop Webfont-Swap CLS (`0.1695`)** | Longer German hero headline wraps 1 extra line on webfont load (`LCP 322 ms`, `TBT 0 ms`, `A11y/BP/SEO 100`, `0px` overflow). | Non-blocking minor typography polish (optional German hero line-height / `adjustFontFallback` tuning in a future pass). |
+| **Lab vs. Field Telemetry** | All Lighthouse metrics are local lab audits; real-user CrUX / field INP cannot be measured until post-launch production traffic arrives. | Monitor Vercel Speed Insights / Search Console CWV once official domain launches. |
+| **Manual Screen-Reader WCAG Audit** | Automated Lighthouse Accessibility is `100/100`, which does not substitute for manual NVDA/VoiceOver legal certification. | Schedule manual assistive-tech walkthrough prior to commercial launch. |
 
 ---
 
 ## 3. Pending Work Blocked on Official Domain Purchase
 
-The following items intentionally remain on hold until the owner purchases and binds Viewora's official production domain:
-
-1. **Custom Domain & DNS Binding:** Purchase official domain, attach to Vercel Production, configure TLS/apex redirect, and update `NEXT_PUBLIC_APP_URL` so canonical URLs, `sitemap.xml`, `robots.txt`, and OpenGraph tags resolve to the official brand domain.
-2. **Transactional Email (Resend) Domain Verification:** Configure SPF, DKIM, and DMARC DNS records on the official domain, verify sender identity in Resend, and enable `PROVIDER_RESEND_ENABLED` / `EMAIL_NOTIFICATIONS_ENABLED` only after owner sign-off.
-3. **Official Meta Business Discovery / OAuth App Review:** Bind official domain privacy policy, terms of service, data deletion callback URL, and OAuth redirect URIs for Meta App Review (for own-account insights).
-4. **Search Engine Indexing & Field Telemetry:** Submit official-domain `sitemap.xml` to Google Search Console / Bing Webmaster Tools and collect real-user CrUX Core Web Vitals (including field INP) once real traffic arrives.
-5. **Commercial Payment Gateway Integration:** Integrate and activate an approved payment processor only after domain, legal entity, and owner commercial launch authorization (`PAYMENTS_ENABLED=false`, `NEXT_PUBLIC_PAYMENTS_ENABLED=false` remain locked).
+1. **Official Domain Purchase & DNS Binding:** Bind custom domain to Vercel Production, configure TLS/redirects, and update `NEXT_PUBLIC_APP_URL` for canonical URLs, `sitemap.xml`, `robots.txt`, and OpenGraph metadata.
+2. **Resend Transactional Email Authentication:** Configure SPF, DKIM, and DMARC on the official domain before enabling `PROVIDER_RESEND_ENABLED` / `EMAIL_NOTIFICATIONS_ENABLED`.
+3. **Official Meta OAuth / Business Discovery App Review:** Attach official domain privacy policy, terms, data deletion callback, and OAuth redirect URIs.
+4. **Search Engine Indexing & CrUX Field Monitoring:** Submit official-domain `sitemap.xml` to Google Search Console and Bing Webmaster Tools.
+5. **Commercial Payment Gateway Integration:** Deferred until domain, business entity, and explicit owner authorization (`PAYMENTS_ENABLED=false` locked).
 
 ---
 
-## 4. Pending Owner Approvals & Controlled Next Steps
+## 4. Pending Owner Authorizations
 
-| Action | Owner Approval Required? | Current State |
+| Action | Owner Approval Required? | Status |
 |---|---|---|
-| **Controlled Vercel Production Deployment of Phase 9 Optimizations** | **YES — Explicit owner authorization required** | Ready (`next build`, `155/155` tests, `0` lint/type/audit issues). Not deployed during hold. |
-| **Optional Composite Index Migration (`saved_profiles (workspace_id, created_at DESC)`)** | **YES — Maintenance/DDL approval required** | Identified via Stage 81/87 `EXPLAIN`; not urgent at current low row count; safe to apply concurrently prior to public scale. |
-| **Apify Controlled Pilot Activation (`PROVIDER_APIFY_ENABLED=true`)** | **YES — Explicit owner authorization + commercial terms confirmation** | Held disabled (`$0.00` spent); `$1/day`, `$4/month`, `$0.10/run` limits verified. |
-| **Gemini AI Activation (`PROVIDER_GEMINI_ENABLED=true`)** | **YES — Explicit owner authorization** | Held disabled (`$0.00` spent); `$1/day`, `$5/month` limits verified. |
-| **Public User Registration (`PUBLIC_REGISTRATION_ENABLED=true`)** | **YES — Explicit owner launch approval** | Held disabled during pre-launch hold. |
+| **Deploy Phase 9 / 9.1 Optimized Build to Vercel Production** | **YES — Explicit owner command required** | Ready (`30/30` suites / `166/166` tests, `0` vulnerabilities, zero DB/env changes) |
+| **Apply `saved_profiles (workspace_id, created_at DESC)` Composite Index Migration** | **YES — Maintenance/DDL approval required** | SQL prepared (`CREATE INDEX CONCURRENTLY` + drop redundant `saved_profiles_workspace_id_idx`); not urgent at `0` live rows |
+| **Activate Apify Controlled Pilot (`PROVIDER_APIFY_ENABLED=true`)** | **YES — Explicit owner authorization** | Held disabled (`$0.00` spent; `$1/day`, `$4/month`, `$0.10/run` limits verified) |
+| **Activate Gemini AI (`PROVIDER_GEMINI_ENABLED=true`)** | **YES — Explicit owner authorization** | Held disabled (`$0.00` spent; `$1/day`, `$5/month` limits verified) |
+| **Open Public User Registration (`PUBLIC_REGISTRATION_ENABLED=true`)** | **YES — Explicit owner launch approval** | Held closed during commercial project hold |

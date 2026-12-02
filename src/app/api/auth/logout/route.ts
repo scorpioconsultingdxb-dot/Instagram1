@@ -22,7 +22,15 @@ export async function POST(request: NextRequest) {
     await revokeDbSessionByRawToken(rawToken).catch(() => false);
   }
 
-  const response = NextResponse.json({ ok: true });
+  const response = NextResponse.json(
+    { ok: true },
+    {
+      headers: {
+        'Cache-Control': 'private, no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    }
+  );
   const expiredOpts = buildSessionCookieOptions(0);
   response.cookies.set(SESSION_COOKIE_NAME, '', expiredOpts);
   response.cookies.set(LOCAL_SESSION_COOKIE, '', expiredOpts);

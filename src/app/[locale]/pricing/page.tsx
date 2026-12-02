@@ -4,11 +4,10 @@ import { getDictionary } from '@/i18n/get-dictionary';
 import { buildPageMetadata } from '@/lib/seo/metadata';
 import { INITIAL_PLANS } from '@/lib/entitlements/catalog';
 import { loadConfiguredPlans } from '@/lib/entitlements/service';
-import { getCurrentSessionUser } from '@/lib/auth/session';
 import { isPaymentsEnabled } from '@/lib/env';
 import { PricingExperience } from '@/components/pricing/PricingExperience';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 300;
 
 export async function generateMetadata({
   params,
@@ -35,10 +34,7 @@ export default async function PricingPage({
   const { locale } = await params;
   const safeLocale: Locale = isSupportedLocale(locale) ? locale : DEFAULT_LOCALE;
   const dict = getDictionary(safeLocale);
-  const [allPlans, user] = await Promise.all([
-    loadConfiguredPlans().catch(() => INITIAL_PLANS),
-    getCurrentSessionUser().catch(() => null),
-  ]);
+  const allPlans = await loadConfiguredPlans().catch(() => INITIAL_PLANS);
   const plans = allPlans.filter((p) => p.isActive);
   const paymentsEnabled = isPaymentsEnabled();
 
@@ -62,7 +58,6 @@ export default async function PricingPage({
           pricingDict={dict.pricing}
           plans={plans}
           paymentsEnabled={paymentsEnabled}
-          currentPlanCode={user?.planCode ?? null}
         />
       </div>
     </div>

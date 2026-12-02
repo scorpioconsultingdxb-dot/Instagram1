@@ -13,8 +13,8 @@ export function SiteFooter({
   return (
     <footer className="border-t border-slate-200 bg-white dark:border-[#263047] dark:bg-[#080D19]">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid gap-8 md:grid-cols-5">
-          <div className="md:col-span-2">
+        <div className="grid gap-8 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+          <div className="min-w-0 sm:col-span-2 md:col-span-3 lg:col-span-2">
             <VieworaLogo size={32} showTagline />
             <p className="mt-3 max-w-md text-sm text-[#64748B] dark:text-[#94A3B8]">
               {dict.footer.description}

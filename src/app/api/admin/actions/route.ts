@@ -27,6 +27,7 @@ import {
   persistConfiguredPlan,
   persistPlanEntitlement,
 } from '@/lib/entitlements/service';
+import { revalidatePublicShowcaseRoutes } from '@/lib/cache/public-revalidation';
 import { persistReviewAffiliateApplication } from '@/lib/referrals/service';
 import {
   defaultApiGateway,
@@ -330,6 +331,7 @@ async function handleAdminActionPost(request: NextRequest) {
         annualDiscount: action.annualDiscount,
       },
     });
+    revalidatePublicShowcaseRoutes();
     return NextResponse.json({ ok: true, plan: updated, audit });
   }
 
@@ -357,6 +359,7 @@ async function handleAdminActionPost(request: NextRequest) {
       targetId: `${action.planCode}:${action.featureKey}`,
       diff: { enabled: action.enabled, numericLimit: action.numericLimit },
     });
+    revalidatePublicShowcaseRoutes();
     return NextResponse.json({ ok: true, audit });
   }
 
@@ -379,6 +382,7 @@ async function handleAdminActionPost(request: NextRequest) {
       targetId: action.key,
       diff: { enabled: action.enabled },
     });
+    revalidatePublicShowcaseRoutes();
     return NextResponse.json({ ok: true, flag: result.flag, audit });
   }
 
@@ -683,6 +687,7 @@ async function handleAdminActionPost(request: NextRequest) {
         reason: action.reason ?? null,
       },
     });
+    revalidatePublicShowcaseRoutes();
     return NextResponse.json({
       ok: true,
       scope: action.scope,
@@ -901,5 +906,6 @@ async function handleAdminActionPost(request: NextRequest) {
     targetId: action.id,
     diff: { title: updatedCms.title, isPublished: updatedCms.isPublished },
   });
+  revalidatePublicShowcaseRoutes();
   return NextResponse.json({ ok: true, cms: updatedCms, audit });
 }

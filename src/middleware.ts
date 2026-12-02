@@ -7,6 +7,29 @@ import {
 
 const PUBLIC_FILE_PATTERN = /\.(.*)$/;
 
+const PRIVATE_ROUTE_SEGMENTS = new Set([
+  'dashboard',
+  'admin',
+  'onboarding',
+  'login',
+  'register',
+  'auth',
+  'forgot-password',
+  'reset-password',
+  'verify-email',
+  'checkout',
+  'beta',
+  'profile',
+]);
+
+export function isPrivateLocalizedPath(pathname: string): boolean {
+  const parts = pathname.split('/').filter(Boolean);
+  if (parts.length >= 2 && isSupportedLocale(parts[0] ?? '')) {
+    return PRIVATE_ROUTE_SEGMENTS.has(parts[1] ?? '');
+  }
+  return PRIVATE_ROUTE_SEGMENTS.has(parts[0] ?? '');
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -29,6 +52,14 @@ export function middleware(request: NextRequest) {
   if (isSupportedLocale(firstSegment)) {
     const response = NextResponse.next();
     response.headers.set('x-viewora-locale', firstSegment);
+    if (isPrivateLocalizedPath(pathname)) {
+      response.headers.set(
+        'Cache-Control',
+        'private, no-store, no-cache, must-revalidate, max-age=0'
+      );
+      response.headers.set('Pragma', 'no-cache');
+      response.headers.set('Vary', 'Cookie');
+    }
     return response;
   }
 

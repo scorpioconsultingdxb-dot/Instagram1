@@ -123,7 +123,7 @@ export default async function HomePage({
             {dict.home.badge}
           </span>
 
-          <h1 className="mt-5 font-display text-3xl font-extrabold tracking-tight text-[#0F172A] sm:text-5xl lg:text-6xl dark:text-[#F8FAFC]">
+          <h1 className="mt-5 font-display text-3xl leading-[1.12] font-extrabold tracking-tight text-[#0F172A] sm:text-5xl lg:text-[3.5rem] dark:text-[#F8FAFC]">
             {dict.home.heroTitle}{' '}
             <span className="bg-gradient-to-r from-[#7957FF] via-[#A99AFF] to-[#22D3EE] bg-clip-text text-transparent">
               See Beyond the Profile.

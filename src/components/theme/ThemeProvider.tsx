@@ -10,12 +10,16 @@ import {
   type ReactNode,
 } from 'react';
 import { usePathname } from 'next/navigation';
-import { fetchClientSession } from '@/lib/auth/client-session';
+import {
+  fetchClientSession,
+  invalidateClientSessionCache,
+} from '@/lib/auth/client-session';
 import {
   ACCENT_STORAGE_KEY,
-  isExplicitThemeValue,
   resolveExplicitTheme,
+  resolveSyncedThemeForAccountTransition,
   THEME_COOKIE_NAME,
+  THEME_OWNER_STORAGE_KEY,
   THEME_STORAGE_KEY,
   type AccentPreset,
   type ExplicitTheme,
@@ -140,6 +144,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         if (!data || cancelled) return;
 
         if (!data.authenticated || !data.user?.id) {
+          // If an authenticated user just logged out, reset local theme to Light Mode so a different subsequent user never inherits the previous user's Dark Mode
+          if (authenticatedUserIdRef.current !== null) {
+            try {
+              window.localStorage.removeItem(THEME_OWNER_STORAGE_KEY);
+            } catch {
+              // ignore
+            }
+            applyExplicitLocal('light', true);
+          }
           authenticatedUserIdRef.current = null;
           lastSyncedUserIdRef.current = null;
           return;
@@ -151,18 +164,28 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         // Only apply remote preference once per authenticated session transition so manual toggles aren't overwritten
         if (lastSyncedUserIdRef.current !== userId) {
           lastSyncedUserIdRef.current = userId;
-          if (data.user.hasExplicitThemePreference && isExplicitThemeValue(data.user.themePreference)) {
-            applyExplicitLocal(data.user.themePreference, true);
-          } else {
-            // Authenticated user has no explicit preference stored yet: respect explicit local choice if any, otherwise default strictly to Light Mode
-            let rawLocal: string | null = null;
-            try {
-              rawLocal = window.localStorage.getItem(THEME_STORAGE_KEY);
-            } catch {
-              rawLocal = null;
-            }
-            const resolved = resolveExplicitTheme(rawLocal);
-            applyExplicitLocal(resolved, rawLocal === 'system');
+          let rawLocal: string | null = null;
+          let localOwner: string | null = null;
+          try {
+            rawLocal = window.localStorage.getItem(THEME_STORAGE_KEY);
+            localOwner = window.localStorage.getItem(THEME_OWNER_STORAGE_KEY);
+          } catch {
+            rawLocal = null;
+            localOwner = null;
+          }
+
+          const nextTheme = resolveSyncedThemeForAccountTransition({
+            userId,
+            remoteThemePreference: data.user.themePreference,
+            hasExplicitRemotePreference: Boolean(data.user.hasExplicitThemePreference),
+            localStoredTheme: rawLocal,
+            localThemeOwnerId: localOwner,
+          });
+          applyExplicitLocal(nextTheme, true);
+          try {
+            window.localStorage.setItem(THEME_OWNER_STORAGE_KEY, userId);
+          } catch {
+            // ignore
           }
 
           if (
@@ -195,6 +218,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     (next: LegacyThemeInput, options?: { persistRemote?: boolean }) => {
       const explicit = resolveExplicitTheme(next);
       applyExplicitLocal(explicit, true);
+      if (authenticatedUserIdRef.current) {
+        try {
+          window.localStorage.setItem(THEME_OWNER_STORAGE_KEY, authenticatedUserIdRef.current);
+        } catch {
+          // ignore
+        }
+      }
 
       const shouldPersistRemote = options?.persistRemote !== false;
       if (shouldPersistRemote && authenticatedUserIdRef.current) {
@@ -203,7 +233,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ themePreference: explicit }),
-        }).catch(() => undefined);
+        })
+          .then(() => {
+            invalidateClientSessionCache();
+          })
+          .catch(() => undefined);
       }
     },
     [applyExplicitLocal]

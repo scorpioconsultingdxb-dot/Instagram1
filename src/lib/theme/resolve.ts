@@ -3,8 +3,31 @@ export type LegacyThemeInput = ExplicitTheme | 'system' | null | undefined;
 export type AccentPreset = 'violet' | 'cyan' | 'emerald' | 'indigo';
 
 export const THEME_STORAGE_KEY = 'viewora_theme';
+export const THEME_OWNER_STORAGE_KEY = 'viewora_theme_owner';
 export const ACCENT_STORAGE_KEY = 'viewora_accent';
 export const THEME_COOKIE_NAME = 'viewora_theme';
+
+/**
+ * Resolves the authoritative theme when an authenticated session is synchronized
+ * on a browser, preventing a previous user's Dark Mode preference from leaking
+ * onto a different user on account switch.
+ */
+export function resolveSyncedThemeForAccountTransition(params: {
+  userId: string;
+  remoteThemePreference: unknown;
+  hasExplicitRemotePreference: boolean;
+  localStoredTheme: unknown;
+  localThemeOwnerId: string | null;
+}): ExplicitTheme {
+  if (params.hasExplicitRemotePreference && isExplicitThemeValue(params.remoteThemePreference)) {
+    return params.remoteThemePreference;
+  }
+  // If local storage holds a preference saved by a DIFFERENT authenticated user, never inherit it
+  if (params.localThemeOwnerId && params.localThemeOwnerId !== params.userId) {
+    return 'light';
+  }
+  return resolveExplicitTheme(params.localStoredTheme);
+}
 
 /**
  * Resolves any stored, database, or legacy theme value strictly into an explicit
